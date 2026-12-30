@@ -95,8 +95,9 @@ internal sealed class CompositionView : Panel
         int maskHeight = Math.Min(height, visible);
         mask.Bounds = new Rectangle(0, ReactionRow * (height - maskHeight) / 2, width, maskHeight);
         reaction.Surface.Bounds = new Rectangle(ReactionColumn * (width - rw) / 2 + (int)(PanX * width), ReactionRow * (maskHeight - visible) / 2 - top + (int)(PanY * height), rw, rh);
-        int sw = Math.Max(1, (int)Math.Round(Math.Min(width * SourceFraction, height * Aspect(source))));
-        int sh = Math.Max(1, (int)Math.Round(sw / Aspect(source)));
+        double sourceAspect = Aspect(source);
+        int sw = Math.Max(1, (int)Math.Round(Math.Min(width * SourceFraction, height * sourceAspect)));
+        int sh = Math.Max(1, (int)Math.Round(sw / sourceAspect));
         source.Surface.Bounds = new Rectangle(AnchorColumn * (width - sw) / 2, AnchorRow * (height - sh) / 2, sw, sh);
         int size = Math.Max(6, (int)(10 * DeviceDpi / 96.0));
         var rect = SourceBounds;

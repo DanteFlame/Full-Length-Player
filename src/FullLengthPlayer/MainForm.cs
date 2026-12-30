@@ -334,12 +334,13 @@ internal sealed partial class MainForm : Form, IMessageFilter
     {
         bool playing = Master.SeekingTogether ? Master.ResumeAfterSeek :
             Reaction.Player?.Get("pause") == "no" || (!Master.Solo && Source.Player?.Get("pause") == "no");
+        var timeline = Master.ReadUiTimeline();
         (double Start, double End)? band = null;
-        if (Master.Locked && Master.Snapshot() is { } overlap)
+        if (Master.Locked && timeline.Pair is { } overlap)
         {
-            double length = Math.Max(.001, Master.TimelineEnd - Master.TimelineStart);
+            double length = Math.Max(.001, timeline.End - timeline.Start);
             double start = Math.Max(0, -Master.Offset), end = Math.Min(overlap.ADuration, overlap.BDuration - Master.Offset);
-            if (end > start) band = ((start - Master.TimelineStart) / length, (end - Master.TimelineStart) / length);
+            if (end > start) band = ((start - timeline.Start) / length, (end - timeline.Start) / length);
         }
         if (masterTimeline.SharedRange != band)
         {
@@ -347,7 +348,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
             masterTimeline.Invalidate(); Hud.Timeline.Invalidate();
         }
         replayButton.Text = Replay.Active ? "End replay (H)" : "What Did They Say? (H)";
-        bool ready = Master.Ready;
+        bool ready = timeline.Ready;
         double aSpeed = Reaction.Player?.Number("speed") ?? 1, bSpeed = Master.Solo ? aSpeed : Source.Player?.Number("speed") ?? 1;
         speedMenu.Text = Math.Abs(aSpeed - bSpeed) < 0.001 ? $"Speed: {aSpeed:0.##}×" : $"Speed A/B: {aSpeed:0.##}× / {bSpeed:0.##}×";
         masterBar.Enabled = ready || Master.SeekingTogether;
@@ -363,10 +364,10 @@ internal sealed partial class MainForm : Form, IMessageFilter
         UpdateDesktopTransport(playing, ready);
         Hud.UpdateState(ready, Master.Solo, Master.SeekingTogether, lockState.Text, aSpeed, playButton.AccessibleName, Replay.Active);
         if (!ready) { masterTimeline.Value = 0; return; }
-        double clock = Master.TimelineTime;
+        double clock = timeline.Time;
         if (Reaction.DirectStream && !restoringSession && !Master.SeekingTogether && !Replay.Active)
             lastDirectClock = clock;
-        double elapsed = clock - Master.TimelineStart, duration = Master.TimelineEnd - Master.TimelineStart;
+        double elapsed = clock - timeline.Start, duration = timeline.End - timeline.Start;
         Hud.UpdatePosition(elapsed, duration, Master.TransportNotice);
         if (!masterDragging) masterTimeline.Value = duration > 0 ? (int)Math.Clamp(elapsed / duration * 10000, 0, 10000) : 0;
         if (Master.TransportNotice == null)

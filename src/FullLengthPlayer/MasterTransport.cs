@@ -45,9 +45,24 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     private long nextCorrection;
     private bool sourceHeld, reactionHeld;
     internal double TimelineStart => Locked ? Math.Min(0, -Offset) : 0;
-    internal double TimelineEnd => Solo ? reaction()?.Number("duration") ?? 0 : Snapshot() is { } p ? (Locked ? Math.Max(p.ADuration, p.BDuration - Offset) : p.ADuration) : 0;
+    private double End(Position p) => Locked ? Math.Max(p.ADuration, p.BDuration - Offset) : p.ADuration;
+    internal double TimelineEnd => Solo ? reaction()?.Number("duration") ?? 0 : Snapshot() is { } p ? End(p) : 0;
     internal double TimelineTime => Solo ? reaction()?.Number("time-pos") ?? 0 : Snapshot() is { } p ? Clock(p) : 0;
     private double Clock(Position p) => Locked && reactionHeld ? p.BTime - Offset : p.ATime;
+    // One sample per UI refresh. Transport decisions still read live properties.
+    internal readonly record struct TimelineView(bool Ready, double Start, double End, double Time, Position? Pair);
+    internal TimelineView ReadUiTimeline()
+    {
+        if (Solo)
+        {
+            var a = reaction();
+            if (a == null || a.Get("idle-active") != "no") return default;
+            double duration = a.Number("duration");
+            return duration > 0 ? new(true, 0, duration, a.Number("time-pos"), null) : default;
+        }
+        return Snapshot() is { } p ? new(true, TimelineStart, End(p), Clock(p), p) : default;
+    }
+
     internal void SetSpeed(double speed)
     {
         if (!double.IsFinite(speed) || speed < SpeedControl.Minimum || speed > SpeedControl.Maximum) throw new ArgumentOutOfRangeException(nameof(speed));

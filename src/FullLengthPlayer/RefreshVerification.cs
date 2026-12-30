@@ -59,6 +59,10 @@ internal sealed partial class MainForm
         var wall = Stopwatch.GetElapsedTime(start);
         process.Refresh();
         CheckState();
+        // A second complete pair snapshot would add six reads. Allow a few
+        // incidental queries without depending on noisy runner timing.
+        if (sample.Reads > 29L * sample.Frames)
+            throw new InvalidOperationException($"Unexpected native reads during locked UI refresh: {sample.Reads} over {sample.Frames} samples.");
         Array.Sort(sample.Times);
         return new
         {

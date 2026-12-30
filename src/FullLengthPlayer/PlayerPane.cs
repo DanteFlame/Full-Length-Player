@@ -62,6 +62,7 @@ internal sealed class PlayerPane : UserControl
     internal AudioInput CaptureAudio() => analysisInput is { } input && Player?.Get("aid") is { } aid && aid != "no"
         ? input with { Track = aid } : throw new InvalidOperationException("Select an audio track in both players first.");
     private CancellationTokenSource? resolving;
+    private readonly ToolStripButton playPause;
     private readonly ToolStripButton cancelResolve = new("Cancel YouTube") { Visible = false };
     internal string? PlaybackError => playbackError;
     private string fileName = "No video loaded";
@@ -80,19 +81,21 @@ internal sealed class PlayerPane : UserControl
         BackColor = Color.FromArgb(30, 30, 30);
         Padding = new Padding(3);
         var transport = new ToolStrip { Dock = DockStyle.Top, GripStyle = ToolStripGripStyle.Hidden };
-        void Button(string text, Action action)
+        ToolStripButton Button(string text, Action action)
         {
             var button = new ToolStripButton(text);
             button.Click += (_, _) => Execute(action);
             transport.Items.Add(button);
+            return button;
         }
         Button("Open video", Open);
         Button("Open URL", OpenUrl);
         cancelResolve.Click += (_, _) => CancelResolution();
         transport.Items.Add(cancelResolve);
-        Button("Play / Pause", TogglePause);
-        Button("−5 s", () => Seek(-5));
-        Button("+5 s", () => Seek(5));
+        playPause = Button("Play / Pause", TogglePause);
+        playPause.ToolTipText = "Play / pause this player · Shift+K";
+        Button("−5 s", () => Seek(-5)).ToolTipText = "Back five seconds · Shift+J";
+        Button("+5 s", () => Seek(5)).ToolTipText = "Forward five seconds · Shift+L";
         var tracks = new ToolStrip { Dock = DockStyle.Top, GripStyle = ToolStripGripStyle.Hidden };
         tracks.Items.AddRange(new ToolStripItem[] { audio, subtitles });
         var addSub = new ToolStripButton("Add subtitles");
@@ -292,13 +295,8 @@ internal sealed class PlayerPane : UserControl
     {
         if (Player == null) return;
         DisplayVolume(Volume);
-        foreach (var strip in Controls.OfType<ToolStrip>())
-            foreach (ToolStripItem item in strip.Items)
-            {
-                if (item.Text is "Play / Pause" or "▶ Play" or "Ⅱ Pause") { item.Text = Player.Get("pause") == "yes" ? "▶ Play" : "Ⅱ Pause"; item.ToolTipText = "Play / pause this player · Shift+K"; }
-                if (item.Text == "−5 s") item.ToolTipText = "Back five seconds · Shift+J";
-                if (item.Text == "+5 s") item.ToolTipText = "Forward five seconds · Shift+L";
-            }
+        bool paused = Player.Get("pause") == "yes";
+        playPause.Text = paused ? "▶ Play" : "Ⅱ Pause";
         var error = Player.PollError();
         if (analysisInput != null && openMilliseconds == null && Player.FilesLoaded > loadGeneration)
             openMilliseconds = Environment.TickCount64 - loadStarted;
@@ -310,7 +308,7 @@ internal sealed class PlayerPane : UserControl
         if (duration > 0) LastDuration = duration;
         if (!dragging) timeline.Value = duration > 0 ? (int)Math.Clamp(time / duration * 10000, 0, 10000) : 0;
         status.Text = playbackError != null ? $"Could not play: {playbackError}" : duration > 0
-            ? $"{(Player.Get("pause") == "yes" ? "Paused" : "Playing")}  {TimeSpan.FromSeconds(time):hh\\:mm\\:ss} / {TimeSpan.FromSeconds(duration):hh\\:mm\\:ss}  • {Player.Number("speed"):0.##}×"
+            ? $"{(paused ? "Paused" : "Playing")}  {TimeSpan.FromSeconds(time):hh\\:mm\\:ss} / {TimeSpan.FromSeconds(duration):hh\\:mm\\:ss}  • {Player.Number("speed"):0.##}×"
             : network ? (playbackError != null ? playbackError : Player.Get("idle-active") == "yes" ? "Stream ended or unavailable — open a fresh URL to retry" : "Opening stream…") : "Open a local video";
         if (network && playbackError == null && Player.Get("paused-for-cache") == "yes") status.Text = "Buffering stream…";
         if (resolving != null) status.Text = "Resolving YouTube… (current playback continues; Cancel YouTube to stop)";
