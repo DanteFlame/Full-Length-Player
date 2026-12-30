@@ -20,7 +20,14 @@ internal sealed partial class MainForm
             }
         }
         void Key(Keys key) => Check(HandleShortcut(key, Point.Empty), $"unhandled {key}");
-        bool At(double seconds) => a.Get("seeking") == "no" && Math.Abs(a.Number("time-pos") - seconds) < .12;
+        bool At(double seconds) => Math.Abs(a.Number("time-pos") - seconds) < .12 && a.Get("seeking") == "no";
+        async Task WaitForReplayPosition(double seconds, string stage)
+        {
+            // MPV can publish time-pos before the seek flag changes. Require
+            // two settled samples on separate iterations before dispatching H.
+            int settled = 0;
+            await Wait(() => (settled = At(seconds) && BothPaused() ? settled + 1 : 0) >= 2, stage);
+        }
         bool BothPaused() => a.Get("pause") == "yes" && b.Get("pause") == "yes";
         Check(showSource.Checked && !Master.Solo && !Master.Ready, "expected paired default");
         showSource.PerformClick();
@@ -67,7 +74,7 @@ internal sealed partial class MainForm
         Check(!Replay.Active && BothPaused() && Reaction.Volume == 50 && a.Number("speed") == 1.25, "manual replay cancellation");
 
         Master.SeekReaction(1.25);
-        await Wait(() => At(1.25), "short replay setup");
+        await WaitForReplayPosition(1.25, "short replay setup");
         Key(Keys.H);
         await Wait(() => !Replay.Active && a.Number("time-pos") >= 1.25, "natural replay completion");
         Check(Reaction.Volume == 50 && a.Number("speed") == 1.25, "natural replay restoration");
@@ -120,7 +127,7 @@ internal sealed partial class MainForm
             && a.Number("speed") == rate && Reaction.Volume == 50 && Source.Volume == 36 && b.Get("mute") == "yes",
             "replay intent or mix leaked into solo");
         Master.SeekReaction(16);
-        await Wait(() => At(16), "solo replay setup");
+        await WaitForReplayPosition(16, "solo replay setup");
         Key(Keys.H);
         await Wait(() => Replay.Active && a.Get("pause") == "no" && a.Number("time-pos") < 8, "solo replay start");
         await ToggleSource();
