@@ -36,6 +36,30 @@ function Assert-Responsive([IntPtr]$Window) {
     }
 }
 
+# Inspect the actual extracted tree. Local build.ps1 can also run this
+# before a ZIP exists, directly against the publish directory.
+$root = Split-Path -Parent $Executable
+$zip = Join-Path (Split-Path -Parent $root) 'FullLengthPlayer-win-x64.zip'
+$files = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force)
+$engines = @($files | Where-Object Name -EQ 'libmpv-2.dll')
+$engineHash = (Get-FileHash -LiteralPath (Join-Path $root 'libmpv-2.dll')).Hash
+foreach ($engine in $engines) {
+    if ((Get-FileHash -LiteralPath $engine.FullName).Hash -ne $engineHash) { throw 'Conflicting libmpv binaries.' }
+}
+foreach ($name in @('THIRD_PARTY.md', 'vulkan-1.dll', 'youtube/yt-dlp.exe', 'youtube/deno.exe',
+        'youtube/yt-dlp-LICENSE.txt', 'youtube/yt-dlp-THIRD_PARTY_LICENSES.txt', 'youtube/deno-LICENSE.md')) {
+    if ((Get-Item -LiteralPath (Join-Path $root $name)).Length -eq 0) { throw "Empty dependency: $name" }
+}
+if ($files.Name -contains 'ffmpeg.exe') { throw 'CI fixture generator included in the player.' }
+$package = [ordered]@{
+    zipBytes = if ((Split-Path -Leaf $root) -eq 'launch test') { (Get-Item -LiteralPath $zip).Length } else { $null }
+    extractedBytes = ($files | Measure-Object -Property Length -Sum).Sum
+    files = $files.Count
+    mpvCopies = $engines.Count
+    mpvBytes = $engines[0].Length
+    mpvSha256 = $engineHash
+}
+Write-Host "PACKAGE: $($package | ConvertTo-Json -Compress)"
 $results = @()
 # Run the ordinary executable twice; no test-only application launch mode.
 foreach ($attempt in 1..2) {
@@ -68,6 +92,14 @@ foreach ($attempt in 1..2) {
         # Catch delayed startup failures and confirm the event loop stays responsive.
         Start-Sleep -Seconds 2
         Assert-Responsive $window
+        $process.Refresh()
+        foreach ($dll in 'libmpv-2.dll', 'vulkan-1.dll') {
+            $loaded = @($process.Modules | Where-Object ModuleName -EQ $dll)
+            if ($loaded.Count -ne 1 -or $loaded[0].FileName -ne (Join-Path $root $dll)) {
+                throw "Expected $dll to load from beside the executable."
+            }
+            Write-Host "Loaded from application root: $dll"
+        }
         if (!$process.CloseMainWindow()) { throw 'Could not request normal window close.' }
         if (!$process.WaitForExit(10000)) { throw 'Application did not exit after closing the window.' }
         if ($process.ExitCode -ne 0) { throw "Application exited with code $($process.ExitCode)." }
@@ -84,6 +116,7 @@ foreach ($attempt in 1..2) {
     executable = $Executable
     sha256 = (Get-FileHash $Executable -Algorithm SHA256).Hash
     verifiedUtc = [DateTime]::UtcNow.ToString('o')
+    package = $package
     runs = $results
 } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $ResultsDirectory 'window-smoke.json')
 Write-Host 'PASS: published EXE launched, displayed, responded, resized and closed twice.'
