@@ -7,9 +7,12 @@ namespace FullLengthPlayer;
 internal sealed class MpvPlayer : IDisposable
 {
     private IntPtr handle;
+    private readonly bool countReads;
+    internal long VerificationReads { get; private set; }
     internal bool IsNetworkMedia { get; set; }
     public MpvPlayer(IntPtr window, bool verification = false, string? pcmFile = null, double start = 0, double length = 0, bool probe = false)
     {
+        countReads = verification;
         handle = Native.mpv_create();
         if (handle == IntPtr.Zero) throw new InvalidOperationException("MPV could not be created.");
         try
@@ -86,6 +89,7 @@ internal sealed class MpvPlayer : IDisposable
     }
     public string? Get(string name)
     {
+        if (countReads) VerificationReads++;
         var value = Native.mpv_get_property_string(handle, name);
         if (value == IntPtr.Zero) return null;
         try { return Marshal.PtrToStringUTF8(value); }

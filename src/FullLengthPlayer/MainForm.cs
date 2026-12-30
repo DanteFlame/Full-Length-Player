@@ -211,7 +211,8 @@ internal sealed partial class MainForm : Form, IMessageFilter
             try { Master.Tick(); Replay.Tick(); } catch (Exception e) { Master.Unlock("Sync stopped: " + e.Message); }
             if (Environment.TickCount64 < nextUiUpdate) return;
             nextUiUpdate = Environment.TickCount64 + 200;
-            Reaction.UpdatePlayback(); Source.UpdatePlayback(); Composition.Arrange(); UpdateMaster();
+            if (refreshSample is { } sample) sample.Measure(this);
+            else RefreshPlaybackUi();
         };
         Shown += async (_, _) =>
         {
@@ -321,6 +322,14 @@ internal sealed partial class MainForm : Form, IMessageFilter
     {
         if (Master.Ready) RunMaster(() => Master.SeekReaction(Master.TimelineStart + (Master.TimelineEnd - Master.TimelineStart) * masterTimeline.Value / 10000.0));
     }
+    private void RefreshPlaybackUi()
+    {
+        Reaction.UpdatePlayback();
+        Source.UpdatePlayback();
+        Composition.Arrange();
+        UpdateMaster();
+    }
+
     private void UpdateMaster()
     {
         bool playing = Master.SeekingTogether ? Master.ResumeAfterSeek :
