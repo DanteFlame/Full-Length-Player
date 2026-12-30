@@ -100,11 +100,97 @@ internal static class SessionVerification
                 await form.RestoreSession(remote with { Locked = false });
                 Check(Math.Abs(a.Number("time-pos") - remote.A.Position) < .2 && Math.Abs(b.Number("time-pos") - remote.B!.Position) < .2, "Dual remote independent positions incorrect");
             }
+            await VerifyRepair(form, media, saved, directory);
             await form.RestoreSession(saved);
             form.Replay.Trigger(); await Until(() => form.Replay.Active);
             var duringReplay = form.CaptureSession();
             Check(!form.Replay.Active && duringReplay.Settings.Speed == 1.75 && duringReplay.Settings.VolumeA == 45 && duringReplay.Settings.VolumeB == 85, "Temporary replay settings leaked into save.");
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    private static async Task VerifyRepair(MainForm form, string media, SavedSession saved, string directory)
+    {
+        void Check(bool ok, string why) { if (!ok) throw new InvalidOperationException("Repair: " + why); }
+        using var server = new NetworkVerification(Path.GetDirectoryName(media)!);
+        NetworkSource Link(string name) => NetworkSource.Parse(server.BaseUrl + "/guard/" + name + ".m3u8?token=REPAIR_PRIVATE",
+            NetworkSource.PatreonReferer, "X-Test: a,b\\c");
+        var old = Link("original");
+        var input = saved with
+        {
+            A = saved.A with { Kind = "network", Location = old.Url, Referer = old.Referer, Headers = old.Headers, Audio = "1", Subtitles = "no" },
+            Settings = saved.Settings with { MuteB = "yes", Numbers = new(saved.Settings.Numbers) { ["Reaction zoom %"] = 115 } }
+        };
+        var a = form.Reaction.Player!; var b = form.Source.Player!;
+        bool Paused() => a.Get("pause") == "yes" && b.Get("pause") == "yes";
+        string path = Path.Combine(directory, "expired.flpsession");
+        await form.RestoreSession(input);
+        SessionStore.Save(path, input);
+        var bytes = File.ReadAllBytes(path);
+        server.Expired = true;
+        int ga = a.FilesLoaded, gb = b.FilesLoaded;
+        using (var cancel = new CancellationTokenSource())
+        {
+            var pending = form.RepairSession(Link("check"), cancel.Token);
+            await server.Checking.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            cancel.Cancel();
+            server.ContinueCheck.TrySetResult();
+            try { await pending; throw new Exception("Cancelled repair committed."); }
+            catch (OperationCanceledException) { }
+        }
+        try { await form.RepairSession(old, CancellationToken.None); throw new Exception("Expired URL accepted."); }
+        catch (InvalidOperationException) { }
+        Check(server.Rejected > 0 && Paused() && a.FilesLoaded == ga && b.FilesLoaded == gb && form.Master.Locked
+            && Math.Abs(form.Master.TimelineTime - input.Clock) <= .2, "Validation disturbed the original players");
+
+        // An expired saved file fails before its settings or seek are applied.
+        try { await form.RestoreSession(SessionStore.Read(path)); throw new Exception("Expired session opened."); }
+        catch (InvalidOperationException) { }
+        long deadline = Environment.TickCount64 + 10000;
+        while (b.FilesLoaded <= gb || b.Number("duration") <= 0)
+        {
+            Check(Environment.TickCount64 < deadline, "Local B did not load");
+            await Task.Delay(50);
+        }
+        gb = b.FilesLoaded;
+        Check(Paused() && form.Reaction.PlaybackError != null, "Failed open did not pause");
+        try { await form.RepairSession(Link("once"), CancellationToken.None); throw new Exception("Single-use stream did not expire."); }
+        catch (InvalidOperationException) { }
+        Check(Paused() && b.FilesLoaded == gb && File.ReadAllBytes(path).SequenceEqual(bytes), "Late expiry changed the saved pair");
+        var fresh = Link("redirect");
+        await form.RepairSession(fresh, CancellationToken.None);
+        var repaired = form.CaptureSession();
+        Check(Paused() && b.FilesLoaded == gb && form.Master.Locked && repaired.Offset == input.Offset
+            && Math.Abs(repaired.Clock - input.Clock) <= .2 && Math.Abs(b.Number("time-pos") - input.Clock - input.Offset) <= .2,
+            "Retry lost source, offset or clock");
+        Check((repaired.Settings with { Numbers = input.Settings.Numbers }) == input.Settings
+            && input.Settings.Numbers.All(kv => repaired.Settings.Numbers[kv.Key] == kv.Value)
+            && repaired.A.Audio == input.A.Audio && repaired.A.Subtitles == input.A.Subtitles
+            && repaired.B!.Audio == saved.B!.Audio && repaired.A.Location == fresh.Url, "Tracks, framing or mix changed");
+        Check(File.ReadAllBytes(path).SequenceEqual(bytes) && !form.RestoreStatus.Contains("REPAIR_PRIVATE"), "Repair rewrote original or exposed token");
+        string copy = Path.Combine(directory, "repaired.flpsession");
+        SessionStore.Save(copy, repaired);
+        Check(!System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(copy)).Contains("REPAIR_PRIVATE"), "Plaintext repair token");
+        await form.RestoreSession(SessionStore.Read(copy));
+        Check(Paused() && form.Master.Locked && Math.Abs(form.Master.TimelineTime - input.Clock) <= .2, "Repaired file did not reopen");
+        await form.RestoreSession(repaired with { Offset = 3, Clock = -2 });
+        gb = b.FilesLoaded;
+        await form.RepairSession(fresh, CancellationToken.None);
+        Check(Paused() && form.Master.Offset == 3 && Math.Abs(form.Master.TimelineTime + 2) < .2
+            && b.FilesLoaded == gb, "Repair lost the source-only preamble");
+        await form.RestoreSession(repaired);
+        form.SetSourceVisible(false);
+        gb = b.FilesLoaded;
+        await form.RepairSession(fresh, CancellationToken.None);
+        Check(form.Master.Solo && Paused() && !form.Source.Surface.Visible && b.FilesLoaded == gb
+            && form.CaptureSession().Locked && form.CaptureSession().B?.Location == saved.B!.Location, "Solo repair lost retained B");
+        await form.ToggleSource();
+        deadline = Environment.TickCount64 + 15000;
+        while (form.Master.SeekingTogether)
+        {
+            Check(Environment.TickCount64 < deadline, "Rejoin timed out");
+            await Task.Delay(50);
+        }
+        Check(Paused() && form.Master.Locked && form.Master.Offset == input.Offset && b.FilesLoaded == gb, "Solo rejoin after repair");
     }
 }

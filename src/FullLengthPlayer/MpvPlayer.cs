@@ -8,7 +8,7 @@ internal sealed class MpvPlayer : IDisposable
 {
     private IntPtr handle;
     internal bool IsNetworkMedia { get; set; }
-    public MpvPlayer(IntPtr window, bool verification = false, string? pcmFile = null, double start = 0, double length = 0)
+    public MpvPlayer(IntPtr window, bool verification = false, string? pcmFile = null, double start = 0, double length = 0, bool probe = false)
     {
         handle = Native.mpv_create();
         if (handle == IntPtr.Zero) throw new InvalidOperationException("MPV could not be created.");
@@ -20,7 +20,12 @@ internal sealed class MpvPlayer : IDisposable
             Option("ytdl", "no");
             Option("tls-verify", "yes");
             Option("network-timeout", "20");
-            if (pcmFile != null)
+            if (probe)
+            {
+                Option("vo", "null"); Option("ao", "null");
+                Option("pause", "yes"); Option("keep-open", "yes");
+            }
+            else if (pcmFile != null)
             {
                 Option("vid", "no"); Option("sid", "no");
                 Option("ao", "pcm"); Option("ao-pcm-file", pcmFile);

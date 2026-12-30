@@ -14,6 +14,10 @@ internal sealed class NetworkVerification : IDisposable
     internal string BaseUrl { get; }
     internal ConcurrentBag<string> Accepted { get; } = new();
     internal int Rejected;
+    internal volatile bool Expired;
+    internal readonly TaskCompletionSource Checking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal readonly TaskCompletionSource ContinueCheck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int singleUse;
     private readonly TaskCompletionSource segmentRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource releaseSegment = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal NetworkVerification(string directory)
@@ -84,12 +88,18 @@ internal sealed class NetworkVerification : IDisposable
                 }
                 await stream.WriteAsync(body, cancellation.Token);
             }
-            if (!allowed || route == "/deny")
+            if (route == "/guard/check.m3u8")
+            {
+                Checking.TrySetResult();
+                await ContinueCheck.Task.WaitAsync(cancellation.Token);
+            }
+            if (!allowed || route == "/deny" || (route == "/guard/original.m3u8" && Expired)
+                || (route == "/guard/once.m3u8" && Interlocked.Increment(ref singleUse) > 1))
             {
                 Interlocked.Increment(ref Rejected); await Reply("403 Forbidden", Array.Empty<byte>()); return;
             }
             Accepted.Add(route);
-            if (route == "/guard/redirect.m3u8")
+            if (route is "/guard/redirect.m3u8" or "/guard/original.m3u8" or "/guard/check.m3u8" or "/guard/once.m3u8")
             {
                 await Reply("302 Found", Array.Empty<byte>(), "Location: /guard/master.m3u8?token=fixture\r\n"); return;
             }

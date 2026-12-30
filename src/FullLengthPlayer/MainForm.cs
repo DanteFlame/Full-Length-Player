@@ -354,7 +354,10 @@ internal sealed partial class MainForm : Form, IMessageFilter
         UpdateDesktopTransport(playing, ready);
         Hud.UpdateState(ready, Master.Solo, Master.SeekingTogether, lockState.Text, aSpeed, playButton.AccessibleName, Replay.Active);
         if (!ready) { masterTimeline.Value = 0; return; }
-        double elapsed = Master.TimelineTime - Master.TimelineStart, duration = Master.TimelineEnd - Master.TimelineStart;
+        double clock = Master.TimelineTime;
+        if (Reaction.DirectStream && !restoringSession && !Master.SeekingTogether && !Replay.Active)
+            lastDirectClock = clock;
+        double elapsed = clock - Master.TimelineStart, duration = Master.TimelineEnd - Master.TimelineStart;
         Hud.UpdatePosition(elapsed, duration, Master.TransportNotice);
         if (!masterDragging) masterTimeline.Value = duration > 0 ? (int)Math.Clamp(elapsed / duration * 10000, 0, 10000) : 0;
         if (Master.TransportNotice == null)

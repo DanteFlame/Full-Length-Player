@@ -46,6 +46,8 @@ internal sealed class PlayerPane : UserControl
     private int loadGeneration;
     private double? resolverMilliseconds, openMilliseconds;
     internal bool StartPaused { get; set; } = true;
+    internal double LastDuration { get; private set; }
+    internal bool DirectStream => network && originalYouTube == null && analysisInput != null;
     internal bool HasMedia => analysisInput != null;
     internal SavedMedia CaptureMedia()
     {
@@ -305,6 +307,7 @@ internal sealed class PlayerPane : UserControl
             : network ? "Stream unavailable. Check the direct URL, expiry/access and HTTP headers; open a fresh URL to retry."
             : error;
         double time = Player.Number("time-pos"), duration = Player.Number("duration");
+        if (duration > 0) LastDuration = duration;
         if (!dragging) timeline.Value = duration > 0 ? (int)Math.Clamp(time / duration * 10000, 0, 10000) : 0;
         status.Text = playbackError != null ? $"Could not play: {playbackError}" : duration > 0
             ? $"{(Player.Get("pause") == "yes" ? "Paused" : "Playing")}  {TimeSpan.FromSeconds(time):hh\\:mm\\:ss} / {TimeSpan.FromSeconds(duration):hh\\:mm\\:ss}  • {Player.Number("speed"):0.##}×"

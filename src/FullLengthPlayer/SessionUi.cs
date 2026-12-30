@@ -15,18 +15,20 @@ internal sealed partial class MainForm
         var save = new ToolStripButton("Save session…");
         var open = new ToolStripButton("Open session…");
         var resume = new ToolStripButton("Resume last session");
-        sessionBar.Items.AddRange(new ToolStripItem[] { fresh, save, open, resume, appearance });
+        var repair = new ToolStripButton("Repair session…");
+        repair.Click += (_, _) => ShowRepair();
+        sessionBar.Items.AddRange(new ToolStripItem[] { fresh, save, open, resume, repair, appearance });
         var diagnostics = new ToolStripButton("Playback diagnostics…");
         diagnostics.Click += (_, _) => { using var dialog = new PlaybackDiagnostics(Reaction, Source, () => RestoreStatus, Master); dialog.ShowDialog(this); };
         sessionBar.Items.Add(diagnostics);
         Controls.Add(sessionBar);
-        Reaction.MediaReplaced += () => { if (!restoringSession) { failedRestore = false; RestoreStatus = "Not restoring (media replaced)"; } };
-        Source.MediaReplaced += () => { if (!restoringSession) { failedRestore = false; RestoreStatus = "Not restoring (media replaced)"; } };
+        Reaction.MediaReplaced += () => { if (!restoringSession) { ForgetRepair(); failedRestore = false; RestoreStatus = "Not restoring (media replaced)"; } };
+        Source.MediaReplaced += () => { if (!restoringSession) { ForgetRepair(); failedRestore = false; RestoreStatus = "Not restoring (media replaced)"; } };
         save.Click += (_, _) =>
         {
             try
             {
-                var session = CaptureSession();
+                var session = repairOriginal ?? CaptureSession();
                 using var dialog = new SaveFileDialog { Filter = "Full-Length Player session|*.flpsession", DefaultExt = "flpsession", AddExtension = true, FileName = "Viewing session.flpsession" };
                 if (dialog.ShowDialog(this) == DialogResult.OK) SessionStore.Save(dialog.FileName, session);
             }
@@ -48,11 +50,11 @@ internal sealed partial class MainForm
         }
         catch (TimeoutException)
         {
-            if (!IsDisposed) MessageBox.Show(this, "Session restore timed out while " + RestoreStatus + ". Both players remain paused. The saved session is unchanged; retry when the stream responds. Help → Playback diagnostics has more detail.", "Open session");
+            if (!IsDisposed) MessageBox.Show(this, "Session restore timed out while " + RestoreStatus + ". Both players remain paused. The saved session is unchanged; use Session → Repair session for an expired Reaction A link. Help → Playback diagnostics has more detail.", "Open session");
         }
         catch
         {
-            if (!IsDisposed) MessageBox.Show(this, "Could not restore this session. It must have been saved by this Windows account on this PC. Check that both local files still exist. For an expired or unavailable stream, open a fresh URL and save the session again.", "Open session");
+            if (!IsDisposed) MessageBox.Show(this, "Could not restore this session. It must have been saved by this Windows account on this PC. Check that both local files still exist. For an expired Reaction A link, choose Session → Repair session.", "Open session");
         }
     }
     internal SavedSettings CaptureSettings() => new(new()
@@ -97,13 +99,14 @@ internal sealed partial class MainForm
         if (verificationMode || restoringSession || Reaction.Player == null || Source.Player == null) return;
         try
         {
+            if (repairOriginal != null) return;
             Replay.Cancel(); SessionStore.SaveSettings(CaptureSettings());
             if (!failedRestore && CanCaptureSession)
                 SessionStore.Save(SessionStore.LastPath, CaptureSession());
         }
         catch { MessageBox.Show("The viewing settings or last session could not be saved. Check that your Windows profile is writable.", "Full-Length Player"); }
     }
-    internal async Task RestoreSession(SavedSession session, bool sourceOnly = false)
+    internal async Task RestoreSession(SavedSession session, bool sourceOnly = false, bool keepSource = false, bool preserveLiveTracks = false, CancellationToken cancellation = default)
     {
         if (restoringSession) throw new InvalidOperationException("A session is already loading.");
         SessionStore.Validate(session);
@@ -112,9 +115,9 @@ internal sealed partial class MainForm
             if (media.Kind == "local" && !File.Exists(media.Location)) throw new FileNotFoundException("A saved media file is missing.");
         }
         if (!sourceOnly) CheckLocal(session.A);
-        if (!session.Solo) CheckLocal(session.B!);
+        if (!session.Solo && !keepSource) CheckLocal(session.B!);
         CancelSpeedHold(false);
-        SetSourceVisible(true, realign: false);
+        if (!keepSource) SetSourceVisible(true, realign: false);
         restoringSession = true; Enabled = false; UseWaitCursor = true;
         bool oldStartA = Reaction.StartPaused, oldStartB = Source.StartPaused;
         Replay.Cancel(); Master.Reset(session.Offset); Reaction.StartPaused = Source.StartPaused = true;
@@ -126,9 +129,10 @@ internal sealed partial class MainForm
             long end = Environment.TickCount64 + restoreTimeout;
             while (true)
             {
+                cancellation.ThrowIfCancellationRequested();
                 if (IsDisposed || Disposing) throw new OperationCanceledException();
                 Reaction.UpdatePlayback(); Source.UpdatePlayback();
-                if (Reaction.PlaybackError != null || Source.PlaybackError != null) throw new InvalidOperationException("A saved stream could not be loaded.");
+                if (Reaction.PlaybackError != null || (!session.Solo && Source.PlaybackError != null)) throw new InvalidOperationException("A saved stream could not be loaded.");
                 if (ready()) return;
                 if (Environment.TickCount64 > end) throw new TimeoutException("Session loading timed out.");
                 await Task.Delay(50);
@@ -147,18 +151,24 @@ internal sealed partial class MainForm
                 available |= player.Get($"track-list/{i}/type") == type && player.Get($"track-list/{i}/id") == value;
             if (available) player.Set(property, value);
         }
+        int? sourceGeneration = null;
+        ForgetRepair();
         try
         {
             // Drain earlier file-loaded events before recording a generation for this replacement.
             Reaction.UpdatePlayback(); Source.UpdatePlayback();
             int generationA = a.FilesLoaded, generationB = b.FilesLoaded;
-            deferredSource = null;
+            if (!keepSource) deferredSource = null;
             if (!sourceOnly)
             {
                 RestoreStatus = "opening reaction";
                 await Load(Reaction, session.A);
             }
-            if (session.Solo)
+            if (keepSource)
+            {
+                sourceGeneration = generationB;
+            }
+            else if (session.Solo)
             {
                 Source.ClearMedia();
                 SetSourceVisible(false);
@@ -167,9 +177,10 @@ internal sealed partial class MainForm
             {
                 RestoreStatus = "opening source";
                 await Load(Source, session.B!);
+                sourceGeneration = generationB + 1;
             }
             RestoreStatus = "waiting for media to load";
-            await Until(() => (sourceOnly || a.FilesLoaded > generationA) && (session.Solo || b.FilesLoaded > generationB)
+            await Until(() => (sourceOnly || a.FilesLoaded > generationA) && (keepSource || session.Solo || b.FilesLoaded > generationB)
                 && Master.Ready && a.Get("seeking") != "yes" && (session.Solo || b.Get("seeking") != "yes"));
             a.Set("pause", "yes"); b.Set("pause", "yes");
             ApplySettings(session.Settings, true);
@@ -178,7 +189,7 @@ internal sealed partial class MainForm
                 Track(a, "aid", "audio", session.A.Audio);
                 Track(a, "sid", "sub", session.A.Subtitles);
             }
-            if (!session.Solo)
+            if (!session.Solo && (!keepSource || !preserveLiveTracks))
             {
                 Track(b, "aid", "audio", session.B!.Audio);
                 Track(b, "sid", "sub", session.B!.Subtitles);
@@ -187,7 +198,7 @@ internal sealed partial class MainForm
             {
                 sourceMute = session.Settings.MuteB;
                 b.Set("mute", "yes");
-                deferredSource = session.B;
+                if (!keepSource) deferredSource = session.B;
                 restoreLock = session.Locked;
                 RestoreStatus = "seeking reaction";
                 double target = Math.Clamp(session.A.Position, 0, a.Number("duration"));
@@ -215,12 +226,18 @@ internal sealed partial class MainForm
                     && Math.Abs(a.Number("time-pos") - Math.Clamp(session.A.Position, 0, a.Number("duration"))) <= .2
                     && Math.Abs(b.Number("time-pos") - Math.Clamp(session.B!.Position, 0, b.Number("duration"))) <= .2);
             }
+            cancellation.ThrowIfCancellationRequested();
             a.Set("pause", "yes"); b.Set("pause", "yes"); failedRestore = false;
             RestoreStatus = "Completed (paused)";
         }
         catch
         {
             failedRestore = true;
+            if (!sourceOnly && session.A.Kind == "network")
+            {
+                repairOriginal = session;
+                repairSourceGeneration = sourceGeneration;
+            }
             if (!IsDisposed)
             {
                 Master.Unlock(); a.Set("pause", "yes"); b.Set("pause", "yes");

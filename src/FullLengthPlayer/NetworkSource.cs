@@ -38,9 +38,9 @@ internal sealed class NetworkSourceDialog : Form
 {
     internal NetworkSource? Source { get; private set; }
     internal int YouTubeHeight { get; private set; }
-    internal NetworkSourceDialog(bool reaction)
+    internal NetworkSourceDialog(bool reaction, bool repair = false)
     {
-        Text = "Open stream URL"; ClientSize = new Size(620, 442);
+        Text = repair ? "Repair session · Reaction A" : "Open stream URL"; ClientSize = new Size(620, 442);
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
         var url = new TextBox { Left = 16, Top = 45, Width = 585 };
@@ -53,15 +53,26 @@ internal sealed class NetworkSourceDialog : Form
         var open = new Button { Text = "Open stream", Left = 390, Top = 402, Width = 115 };
         var cancel = new Button { Text = "Cancel", Left = 515, Top = 402, Width = 85, DialogResult = DialogResult.Cancel };
         void LabelAt(string text, int top) => Controls.Add(new Label { Text = text, Left = 16, Top = top, Width = 590, Height = 24 });
-        LabelAt("YouTube video link or direct media / .m3u8 URL (not a Patreon post)", 18);
+        LabelAt(repair ? "Fresh authorized direct URL for the same Reaction A video" : "YouTube video link or direct media / .m3u8 URL (not a Patreon post)", 18);
         LabelAt("Referer (editable; leave blank for streams that do not need it)", 106);
         LabelAt("Optional HTTP headers — one Name: value per line", 160);
         LabelAt("Saved sessions protect stream URLs and headers with your Windows account.", 285);
-        LabelAt("YouTube maximum video quality", 314);
-        LabelAt("Lower caps may reduce buffering. No matching format? Try Best available.", 370);
+        if (repair)
+        {
+            quality.Visible = false;
+            open.Text = "Repair";
+            LabelAt("Enter any required headers again. Old credentials are never copied.", 314);
+            LabelAt("Playback will stay paused. Use Save session to keep the new link.", 344);
+        }
+        else
+        {
+            LabelAt("YouTube maximum video quality", 314);
+            LabelAt("Lower caps may reduce buffering. No matching format? Try Best available.", 370);
+        }
         Controls.AddRange(new Control[] { url, patreon, referer, headers, quality, open, cancel });
         url.TextChanged += (_, _) =>
         {
+            if (repair) return;
             bool youtube = YouTubeResolver.IsYouTube(url.Text);
             patreon.Enabled = referer.Enabled = headers.Enabled = !youtube;
             quality.Enabled = youtube;
@@ -72,6 +83,7 @@ internal sealed class NetworkSourceDialog : Form
             try
             {
                 bool youtube = YouTubeResolver.IsYouTube(url.Text);
+                if (repair && youtube) throw new ArgumentException("Use a direct stream URL for this repair.");
                 Source = NetworkSource.Parse(youtube ? YouTubeResolver.CanonicalUrl(url.Text) : url.Text, youtube ? "" : referer.Text, youtube ? "" : headers.Text);
                 YouTubeHeight = youtube ? new[] { 0, 1080, 720, 480 }[quality.SelectedIndex] : 0;
                 DialogResult = DialogResult.OK;
