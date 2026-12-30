@@ -46,6 +46,15 @@ internal static class YouTubeVerification
         bool invalid = false;
         try { YouTubeResolver.CanonicalUrl("https://www.youtube.com/playlist?list=PL123"); } catch (ArgumentException) { invalid = true; }
         Assert(invalid, "Playlist-only URL accepted.");
+        // An upstream refusal can arrive alongside unrelated warnings. Match
+        // before redaction, which deliberately drops credential-related lines.
+        const string refusal = "WARNING: outdated version\nWARNING: JavaScript runtime\nERROR: Sign in to confirm you're not a bot. Cookie: fixture-secret";
+        Assert(ResolverDiagnostics.Reason(refusal, "extractor").Contains("sign-in/bot check") &&
+            !ResolverDiagnostics.Redact(refusal, canonical).Contains("fixture-secret"),
+            "Access refusal was misclassified or exposed credential details.");
+        Assert(ResolverDiagnostics.Reason("Deno runtime missing", "extractor").Contains("JavaScript") &&
+            ResolverDiagnostics.Reason("Requested format is not available", "extractor").Contains("formats"),
+            "Runtime and format failures must remain distinguishable.");
         using var server = new NetworkVerification(Path.GetDirectoryName(media)!);
         // Run the real packaged executable against a local media endpoint. This also
         // checks arguments, bundled runtime paths and extraction from a path with spaces.

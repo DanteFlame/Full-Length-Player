@@ -19,14 +19,17 @@ internal static class ResolverDiagnostics
             if (path.Length > 0) message = message.Replace(path, "[local folder]", StringComparison.OrdinalIgnoreCase);
         return message.Length > 6000 ? message[..6000] : message;
     }
-    internal static string Save(string error, string url, string kind)
-    {
-        string cleaned = Redact(error, url);
-        string reason = error.Contains("not a bot", StringComparison.OrdinalIgnoreCase) ? "YouTube requested a sign-in/bot check."
+    internal static string Reason(string error, string kind) =>
+        error.Contains("not a bot", StringComparison.OrdinalIgnoreCase) ? "YouTube requested a sign-in/bot check."
             : error.Contains("format is not available", StringComparison.OrdinalIgnoreCase) ? "YouTube did not offer the requested video/audio formats."
             : error.Contains("certificate", StringComparison.OrdinalIgnoreCase) ? "The resolver reported a certificate error."
             : error.Contains("JavaScript", StringComparison.OrdinalIgnoreCase) || error.Contains("deno", StringComparison.OrdinalIgnoreCase) ? "The resolver reported a JavaScript runtime/challenge error."
             : kind == "timeout" ? "YouTube lookup timed out." : "YouTube lookup failed.";
+
+    internal static string Save(string error, string url, string kind)
+    {
+        string cleaned = Redact(error, url);
+        string reason = Reason(error, kind);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);

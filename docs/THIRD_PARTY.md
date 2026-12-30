@@ -45,3 +45,21 @@ in `scripts/fetch-youtube.ps1`. No runtime auto-update is performed.
 
 MPV remains the decoder/player; yt-dlp only resolves the selected video's stream
 metadata. Deno supplies yt-dlp's supported JavaScript runtime.
+
+### Desktop resolver verification
+
+Windows runs [192](https://github.com/DanteFlame/Full-Length-Player/actions/runs/52776592002),
+[193](https://github.com/DanteFlame/Full-Length-Player/actions/runs/52777623548) and
+[194](https://github.com/DanteFlame/Full-Length-Player/actions/runs/52778425855)
+reported a YouTube sign-in or bot check from the hosted runner. The extractor
+also warned about its age. These results leave live YouTube playback unverified.
+The optional probe requests metadata only, with extractor retries disabled.
+It records the outcome and category without storing raw output.
+
+The packaged playback suite runs yt-dlp against generated loopback media and
+checks split audio and video, seeking, replacement and cancellation. It does
+not test live YouTube access. The [yt-dlp runtime guidance](https://github.com/yt-dlp/yt-dlp/wiki/EJS)
+recommends Deno and supports an explicit path. The pinned Deno meets the
+documented 2.3.0 minimum at review time. [Deno's Windows guidance](https://docs.deno.com/runtime/getting_started/installation/#windows)
+lists Windows 10 version 1709 or later. Keep release hashes and license files
+in sync with the selected versions when updating the resolver.
