@@ -106,7 +106,7 @@ internal sealed partial class MainForm
         if (!Fullscreen || !focused || !Capture || !IsGesturePoint(screen)
             || ScreenZone(screen) != pressZone || Math.Abs(start.X-screen.X)>TapTolerance || Math.Abs(start.Y-screen.Y)>TapTolerance)
         { CancelSpeedHold(); gestures.Reset(); return; }
-        if (heldSpeed.HasValue || pressZone == 1 || now-pressAt < 450 || Master.Snapshot() == null) return;
+        if (heldSpeed.HasValue || pressZone == 1 || now-pressAt < 450 || !Master.Ready) return;
         Replay.Cancel();
         heldSpeed = Reaction.Player?.Number("speed") ?? 1;
         gestures.Reset();
@@ -118,18 +118,18 @@ internal sealed partial class MainForm
         var restore = heldSpeed; heldSpeed = null; pressPoint = null;
         if (Capture) Capture = false;
         if (restore is not { } speed) return;
-        if (Master.Snapshot() != null) Master.SetSpeed(speed);
+        if (Master.Ready) Master.SetSpeed(speed);
         else
         {
             string value = speed.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            Reaction.Player?.Set("speed", value); Source.Player?.Set("speed", value);
+            Reaction.Player?.Set("speed", value); if (!Master.Solo) Source.Player?.Set("speed", value);
         }
         gestures.Reset();
         if (feedback) ShowSpeedNotice();
     }
     private void ShowSpeedNotice()
     {
-        if (Fullscreen && Master.Snapshot() != null)
+        if (Fullscreen && Master.Ready)
             SpeedToast.Display(this, SpeedCaption(), Environment.TickCount64);
     }
     private string SpeedCaption() => (Reaction.Player?.Number("speed") ?? 1).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "×";

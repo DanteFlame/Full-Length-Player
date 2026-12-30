@@ -25,6 +25,7 @@ internal sealed class CompositionView : Panel
     internal double Zoom { get; set; } = 1;
     internal double PanX { get; set; }
     internal double PanY { get; set; }
+    internal bool Solo { get; set; }
     internal bool ShowHandles { get; set; } = true;
     internal event Action? ResizedSource;
     private Point dragStart;
@@ -73,6 +74,17 @@ internal sealed class CompositionView : Panel
     }
     internal void Arrange()
     {
+        if (Solo)
+        {
+            resizing = false;
+            foreach (var grip in grips) grip.Visible = false;
+            double aspect = Aspect(reaction);
+            int w = Math.Max(1, Math.Min(ClientSize.Width, (int)Math.Round(ClientSize.Height * aspect)));
+            int h = Math.Max(1, (int)Math.Round(w / aspect));
+            canvas.Bounds = new Rectangle((ClientSize.Width - w) / 2, (ClientSize.Height - h) / 2, w, h);
+            mask.Bounds = reaction.Surface.Bounds = canvas.ClientRectangle;
+            return;
+        }
         int width = Math.Max(1, Math.Min(ClientSize.Width, (int)(ClientSize.Height * CanvasAspect)));
         int height = Math.Max(1, (int)Math.Round(width / CanvasAspect));
         canvas.Bounds = new Rectangle((ClientSize.Width - width) / 2, (ClientSize.Height - height) / 2, width, height);
@@ -99,7 +111,7 @@ internal sealed class CompositionView : Panel
     {
         Point p = canvas.PointToClient(screen);
         if (!canvas.ClientRectangle.Contains(p)) return null;
-        if (SourceBounds.Contains(p)) return source;
+        if (!Solo && SourceBounds.Contains(p)) return source;
         if (MaskBounds.Contains(p)) return reaction;
         return null;
     }

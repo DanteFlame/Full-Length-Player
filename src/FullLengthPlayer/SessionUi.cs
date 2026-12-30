@@ -27,6 +27,11 @@ internal sealed partial class MainForm
         {
             try
             {
+                if (Master.Solo)
+                {
+                    MessageBox.Show(this, "Show Source B to save a paired session.", "Save session");
+                    return;
+                }
                 var session = CaptureSession();
                 using var dialog = new SaveFileDialog { Filter = "Full-Length Player session|*.flpsession", DefaultExt = "flpsession", AddExtension = true, FileName = "Viewing session.flpsession" };
                 if (dialog.ShowDialog(this) == DialogResult.OK) SessionStore.Save(dialog.FileName, session);
@@ -65,7 +70,7 @@ internal sealed partial class MainForm
         ["Pan X %"] = (decimal)(Composition.PanX * 100),
         ["Pan Y %"] = (decimal)(Composition.PanY * 100)
     }, (int)Composition.AnchorPosition, canvasChoice!.SelectedIndex,
-        Reaction.Volume, Source.Volume, Reaction.Player!.Get("mute") ?? "no", Source.Player!.Get("mute") ?? "no", Reaction.Player!.Number("speed"), Composition.ReactionBottom);
+        Reaction.Volume, Source.Volume, Reaction.Player!.Get("mute") ?? "no", Master.Solo ? sourceMute : Source.Player!.Get("mute") ?? "no", Reaction.Player!.Number("speed"), Composition.ReactionBottom);
     internal void ApplySettings(SavedSettings saved, bool restoreCanvas)
     {
         SessionStore.Validate(saved);
@@ -106,6 +111,7 @@ internal sealed partial class MainForm
         SessionStore.Validate(session.A); SessionStore.Validate(session.B); SessionStore.Validate(session.Settings);
         foreach (var media in new[] { session.A, session.B })
             if (media.Kind == "local" && !File.Exists(media.Location)) throw new FileNotFoundException("A saved media file is missing.");
+        SetSourceVisible(true, realign: false);
         restoringSession = true; Enabled = false; UseWaitCursor = true;
         bool oldStartA = Reaction.StartPaused, oldStartB = Source.StartPaused;
         Replay.Cancel(); Master.Unlock(); Reaction.StartPaused = Source.StartPaused = true;

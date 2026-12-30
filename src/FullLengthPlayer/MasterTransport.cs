@@ -11,6 +11,14 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
         if (!double.IsFinite(seconds) || Math.Abs(seconds) > 604800) throw new ArgumentOutOfRangeException(nameof(seconds));
         return (double)(Math.Round((decimal)seconds / 0.05m, 0, MidpointRounding.AwayFromZero) * 0.05m);
     }
+    internal bool Solo { get; private set; }
+    internal bool Ready => Solo ? reaction() is { } a && a.Get("idle-active") == "no" && a.Number("duration") > 0 : Snapshot() != null;
+    internal void SetSolo(bool solo)
+    {
+        if (Solo == solo) return;
+        Unlock(); // Retire any pending seek, buffered resume or suspended correction.
+        Solo = solo;
+    }
     internal bool Locked { get; private set; }
     internal double Offset { get; private set; }
     internal double? Drift { get; private set; }
@@ -37,12 +45,18 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     private long nextCorrection;
     private bool sourceHeld, reactionHeld;
     internal double TimelineStart => Locked ? Math.Min(0, -Offset) : 0;
-    internal double TimelineEnd => Snapshot() is { } p ? (Locked ? Math.Max(p.ADuration, p.BDuration - Offset) : p.ADuration) : 0;
-    internal double TimelineTime => Snapshot() is { } p ? Clock(p) : 0;
+    internal double TimelineEnd => Solo ? reaction()?.Number("duration") ?? 0 : Snapshot() is { } p ? (Locked ? Math.Max(p.ADuration, p.BDuration - Offset) : p.ADuration) : 0;
+    internal double TimelineTime => Solo ? reaction()?.Number("time-pos") ?? 0 : Snapshot() is { } p ? Clock(p) : 0;
     private double Clock(Position p) => Locked && reactionHeld ? p.BTime - Offset : p.ATime;
     internal void SetSpeed(double speed)
     {
         if (!double.IsFinite(speed) || speed < SpeedControl.Minimum || speed > SpeedControl.Maximum) throw new ArgumentOutOfRangeException(nameof(speed));
+        if (Solo)
+        {
+            if (!Ready) throw new InvalidOperationException("Load Reaction A first.");
+            reaction()!.Set("speed", speed.ToString(CultureInfo.InvariantCulture));
+            return;
+        }
         var p = Snapshot() ?? throw new InvalidOperationException("Load both videos first.");
         // Changing speed does not require a seek. Re-seeking here discards useful
         // network read-ahead and can restart an already pending restore/seek.
@@ -189,6 +203,7 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     internal sealed record Position(MpvPlayer A, MpvPlayer B, double ATime, double BTime, double ADuration, double BDuration);
     internal Position? Snapshot()
     {
+        if (Solo) return null; // Pair-only callers must never see an inactive B.
         var a = reaction(); var b = source();
         if (a == null || b == null) return null;
         static double? Read(MpvPlayer p, string name) => double.TryParse(p.Get(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : null;
@@ -199,6 +214,7 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     }
     internal void TogglePause()
     {
+        if (Solo) { if (Ready) reaction()!.Command("cycle", "pause"); return; }
         pausedForMismatch = false;
         if (seeks.Waiting) { seeks.TogglePause(); return; }
         if (seeks.Suspended) { seeks.Cancel(); SyncStatus = Locked ? "Locked" : "Unlocked"; }
@@ -213,10 +229,21 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     }
     internal void Jump(double seconds)
     {
+        if (Solo)
+        {
+            if (Ready && double.IsFinite(seconds)) reaction()!.Command("seek", seconds.ToString(CultureInfo.InvariantCulture), "relative+exact");
+            return;
+        }
         var p = Snapshot(); if (p != null) Move(p, seconds);
     }
     internal void SeekReaction(double seconds)
     {
+        if (Solo)
+        {
+            if (Ready && double.IsFinite(seconds))
+                reaction()!.Command("seek", Math.Clamp(seconds, 0, TimelineEnd).ToString(CultureInfo.InvariantCulture), "absolute+exact");
+            return;
+        }
         var p = Snapshot(); if (p != null) Move(p, seconds - PendingClock(p));
     }
     private double PendingClock(Position p) => seeks.ATarget is { } at ? (reactionHeld ? seeks.BTarget!.Value - Offset : at) : Clock(p);

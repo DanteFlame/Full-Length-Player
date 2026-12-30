@@ -28,6 +28,14 @@ internal sealed partial class MainForm
         sessionBar.Items.Add(new ToolStripSeparator());
         setupButton.CheckedChanged += (_, _) => { setupWanted = setupButton.Checked; LayoutModernChrome(); };
         sessionBar.Items.Add(setupButton);
+        sessionBar.Items.Add(showSource);
+        showSource.Click += (_, _) =>
+        {
+            try { SetSourceVisible(!showSource.Checked); }
+            catch (Exception) when (!verificationMode) { MessageBox.Show(this, "Could not switch playback mode. Check both videos before continuing.", "Show Source B"); }
+        };
+        Reaction.MediaReplaced += () => restoreLock = false;
+        Source.MediaReplaced += () => restoreLock = false;
         var fullscreenButton = new ToolStripButton("Fullscreen  ↗");
         fullscreenButton.Click += (_, _) => ToggleFullscreen();
         sessionBar.Items.Add(fullscreenButton);

@@ -271,14 +271,13 @@ internal sealed partial class MainForm : Form, IMessageFilter
     }
     private void SeekMasterTimeline()
     {
-        var position = Master.Snapshot();
-        if (position != null) RunMaster(() => Master.SeekReaction(Master.TimelineStart + (Master.TimelineEnd - Master.TimelineStart) * masterTimeline.Value / 10000.0));
+        if (Master.Ready) RunMaster(() => Master.SeekReaction(Master.TimelineStart + (Master.TimelineEnd - Master.TimelineStart) * masterTimeline.Value / 10000.0));
     }
     private void UpdateMaster()
     {
         if (masterBar.Items.Count > 1) masterBar.Items[1].Text = Master.SeekingTogether
             ? (Master.ResumeAfterSeek ? "Pause after seek" : "Play when ready")
-            : Reaction.Player?.Get("pause") == "no" || Source.Player?.Get("pause") == "no" ? "Ⅱ Pause" : "▶ Play";
+            : Reaction.Player?.Get("pause") == "no" || (!Master.Solo && Source.Player?.Get("pause") == "no") ? "Ⅱ Pause" : "▶ Play";
         cancelSeekButton.Visible = Hud.CancelWaitButton.Visible = Master.SeekingTogether;
         masterTimeline.SharedRange = Hud.Timeline.SharedRange = null;
         if (Master.Locked && Master.Snapshot() is { } overlap)
@@ -289,11 +288,12 @@ internal sealed partial class MainForm : Form, IMessageFilter
         }
         masterTimeline.Invalidate(); Hud.Timeline.Invalidate();
         replayButton.Text = Replay.Active ? "End replay (H)" : "What Did They Say? (H)";
-        var position = Master.Snapshot();
-        double aSpeed = Reaction.Player?.Number("speed") ?? 1, bSpeed = Source.Player?.Number("speed") ?? 1;
+        bool ready = Master.Ready;
+        double aSpeed = Reaction.Player?.Number("speed") ?? 1, bSpeed = Master.Solo ? aSpeed : Source.Player?.Number("speed") ?? 1;
         speedMenu.Text = Math.Abs(aSpeed - bSpeed) < 0.001 ? $"Speed: {aSpeed:0.##}×" : $"Speed A/B: {aSpeed:0.##}× / {bSpeed:0.##}×";
-        masterBar.Enabled = position != null || Master.SeekingTogether;
-        masterTimeline.Enabled = syncBar.Enabled = position != null;
+        masterBar.Enabled = ready || Master.SeekingTogether;
+        masterTimeline.Enabled = ready;
+        syncBar.Enabled = ready && !Master.Solo;
         syncStatus.Text = $"{Master.SyncStatus}" + (Master.Locked ? $" • Fixed offset {Master.Offset:+0.00;-0.00;0.00} s • Drift {Master.Drift.GetValueOrDefault():+0.000;-0.000;0.000} s" : "");
         if (displayedOffset != Master.Offset)
         {
@@ -301,11 +301,12 @@ internal sealed partial class MainForm : Form, IMessageFilter
             offsetInput.Value = Math.Clamp((decimal)Master.Offset, offsetInput.Minimum, offsetInput.Maximum);
 
         }
-        if (position == null) { masterStatus.Text = "Load both videos to use shared controls"; masterTimeline.Value = 0; return; }
+        if (!ready) { masterStatus.Text = Master.Solo ? "Load Reaction A" : "Load both videos to use shared controls"; masterTimeline.Value = 0; return; }
         double elapsed = Master.TimelineTime - Master.TimelineStart, duration = Master.TimelineEnd - Master.TimelineStart;
         Hud.UpdatePosition(elapsed, duration, Master.TransportNotice);
         if (!masterDragging) masterTimeline.Value = duration > 0 ? (int)Math.Clamp(elapsed / duration * 10000, 0, 10000) : 0;
         masterStatus.Text = $"Shared timeline: {TimeSpan.FromSeconds(Math.Max(0, elapsed)):hh\\:mm\\:ss} / {TimeSpan.FromSeconds(Math.Max(0, duration)):hh\\:mm\\:ss} • { (Master.Locked ? "Alignment locked" : "Alignment unlocked") }";
+        if (Master.Solo) masterStatus.Text = $"Reaction A: {TimeSpan.FromSeconds(Math.Max(0, elapsed)):hh\\:mm\\:ss} / {TimeSpan.FromSeconds(Math.Max(0, duration)):hh\\:mm\\:ss}";
         if (Master.TransportNotice is { } notice) masterStatus.Text = notice;
     }
     private void SelectPane(PlayerPane pane)
@@ -327,6 +328,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
     }
     internal PlayerPane HoverTarget(Point cursor)
     {
+        if (Master.Solo) return Reaction;
         var hit = Composition.HitPlayer(cursor);
         if (hit != null) return hit;
         if (Reaction.Visible && Reaction.RectangleToScreen(Reaction.ClientRectangle).Contains(cursor)) return Reaction;
@@ -341,6 +343,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         bool shift = (keyData & Keys.Modifiers) == Keys.Shift;
         Keys key = keyData & Keys.KeyCode;
         if (keyData == Keys.F1) { SelectPane(Reaction); return true; }
+        if (Master.Solo && keyData is (Keys.F2 or Keys.Oemcomma or Keys.OemPeriod)) return true;
         if (keyData == Keys.F2) { SelectPane(Source); return true; }
         if (keyData == (Keys.Control | Keys.O)) { active.Open(); return true; }
         if ((keyData & Keys.Modifiers) != Keys.None && !shift) return false;
