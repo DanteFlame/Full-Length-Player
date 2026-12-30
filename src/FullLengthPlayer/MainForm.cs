@@ -11,7 +11,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
     private PlayerPane? wheelPane;
     private int wheelRemainder;
     private readonly ToolStripButton replayButton = new("What Did They Say? (H)");
-    private readonly ToolStripButton cancelSeekButton = new("Cancel wait") { Visible = false, ToolTipText = "Stop waiting and remain paused" };
+    private readonly Button cancelSeekButton = new() { Text = "Cancel wait", Visible = false, AccessibleDescription = "Stop waiting and remain paused" };
     internal SpeedControl SharedSpeed { get; }
     internal SpeedPreferences Preferences { get; } = new();
     private readonly ToolStripDropDownButton speedMenu = new("Speed: 1×");
@@ -102,19 +102,13 @@ internal sealed partial class MainForm : Form, IMessageFilter
         SyncButton("+0.05 s", () => Master.Nudge(MasterTransport.OffsetStep));
         SyncButton("Find audio sync…", FindAudioSync);
         syncBar.Controls.Add(syncStatus);
-        masterBar.Items.Add(new ToolStripLabel("BOTH PLAYERS"));
-        void MasterButton(string text, Action action)
+        void SpeedAction(string text, Action action)
         {
-            var button = new ToolStripButton(text);
-            button.Click += (_, _) => RunMaster(action);
-            masterBar.Items.Add(button);
+            var item = new ToolStripMenuItem(text);
+            item.Click += (_, _) => RunMaster(action);
+            speedMenu.DropDownItems.Add(item);
         }
-        MasterButton("Play / Pause both", Master.TogglePause);
-        MasterButton("−5 s both", () => Master.Jump(-5));
-        MasterButton("+5 s both", () => Master.Jump(5));
-        masterBar.Items.Add(new ToolStripSeparator());
-        MasterButton("−0.25× (S)", () => SharedSpeed.Step(-0.25));
-        MasterButton("+0.25× (D)", () => SharedSpeed.Step(0.25));
+        masterBar.Items.Add(replayButton);
         masterBar.Items.Add(speedMenu);
         for (double speed = 0.25; speed <= 4; speed += 0.25)
         {
@@ -123,12 +117,13 @@ internal sealed partial class MainForm : Form, IMessageFilter
             item.Click += (_, _) => RunMaster(() => SharedSpeed.Set(value));
             speedMenu.DropDownItems.Add(item);
         }
-        MasterButton("1× ↔ (A)", () => SharedSpeed.Toggle("normal", 1));
-        MasterButton("Favorite ↔ (G)", () => SharedSpeed.Toggle("favorite", Preferences.Favorite));
-        MasterButton("Favorite settings", EditFavorite);
+        speedMenu.DropDownItems.Add(new ToolStripSeparator());
+        SpeedAction("−0.25× (S)", () => SharedSpeed.Step(-0.25));
+        SpeedAction("+0.25× (D)", () => SharedSpeed.Step(0.25));
+        SpeedAction("1× ↔ (A)", () => SharedSpeed.Toggle("normal", 1));
+        SpeedAction("Favorite ↔ (G)", () => SharedSpeed.Toggle("favorite", Preferences.Favorite));
+        SpeedAction("Favorite settings", EditFavorite);
         replayButton.Click += (_, _) => { try { TriggerCommentaryReplay(); } catch (Exception e) { MessageBox.Show(this, e.Message, "Commentary replay"); } };
-        masterBar.Items.Add(replayButton);
-        masterBar.Items.Add(cancelSeekButton);
         cancelSeekButton.Click += (_, _) => RunMaster(Master.CancelSeek);
         Hud.CancelWaitRequested += () => RunMaster(Master.CancelSeek);
         masterTimeline.MouseDown += (_, _) => masterDragging = true;
@@ -278,18 +273,21 @@ internal sealed partial class MainForm : Form, IMessageFilter
     }
     private void UpdateMaster()
     {
-        if (masterBar.Items.Count > 1) masterBar.Items[1].Text = Master.SeekingTogether
-            ? (Master.ResumeAfterSeek ? "Pause after seek" : "Play when ready")
-            : Reaction.Player?.Get("pause") == "no" || (!Master.Solo && Source.Player?.Get("pause") == "no") ? "Ⅱ Pause" : "▶ Play";
-        cancelSeekButton.Visible = Hud.CancelWaitButton.Visible = Master.SeekingTogether;
-        masterTimeline.SharedRange = Hud.Timeline.SharedRange = null;
+        bool playing = Master.SeekingTogether ? Master.ResumeAfterSeek :
+            Reaction.Player?.Get("pause") == "no" || (!Master.Solo && Source.Player?.Get("pause") == "no");
+        Hud.CancelWaitButton.Visible = Master.SeekingTogether;
+        (double Start, double End)? band = null;
         if (Master.Locked && Master.Snapshot() is { } overlap)
         {
             double length = Math.Max(.001, Master.TimelineEnd - Master.TimelineStart);
             double start = Math.Max(0, -Master.Offset), end = Math.Min(overlap.ADuration, overlap.BDuration - Master.Offset);
-            if (end > start) masterTimeline.SharedRange = Hud.Timeline.SharedRange = ((start - Master.TimelineStart) / length, (end - Master.TimelineStart) / length);
+            if (end > start) band = ((start - Master.TimelineStart) / length, (end - Master.TimelineStart) / length);
         }
-        masterTimeline.Invalidate(); Hud.Timeline.Invalidate();
+        if (masterTimeline.SharedRange != band)
+        {
+            masterTimeline.SharedRange = Hud.Timeline.SharedRange = band;
+            masterTimeline.Invalidate(); Hud.Timeline.Invalidate();
+        }
         replayButton.Text = Replay.Active ? "End replay (H)" : "What Did They Say? (H)";
         bool ready = Master.Ready;
         double aSpeed = Reaction.Player?.Number("speed") ?? 1, bSpeed = Master.Solo ? aSpeed : Source.Player?.Number("speed") ?? 1;
@@ -304,13 +302,13 @@ internal sealed partial class MainForm : Form, IMessageFilter
             offsetInput.Value = Math.Clamp((decimal)Master.Offset, offsetInput.Minimum, offsetInput.Maximum);
 
         }
-        if (!ready) { masterStatus.Text = Master.Solo ? "Load Reaction A" : "Load both videos to use shared controls"; masterTimeline.Value = 0; return; }
+        UpdateDesktopTransport(playing, ready);
+        if (!ready) { masterTimeline.Value = 0; return; }
         double elapsed = Master.TimelineTime - Master.TimelineStart, duration = Master.TimelineEnd - Master.TimelineStart;
         Hud.UpdatePosition(elapsed, duration, Master.TransportNotice);
         if (!masterDragging) masterTimeline.Value = duration > 0 ? (int)Math.Clamp(elapsed / duration * 10000, 0, 10000) : 0;
-        masterStatus.Text = $"Shared timeline: {TimeSpan.FromSeconds(Math.Max(0, elapsed)):hh\\:mm\\:ss} / {TimeSpan.FromSeconds(Math.Max(0, duration)):hh\\:mm\\:ss} • { (Master.Locked ? "Alignment locked" : "Alignment unlocked") }";
-        if (Master.Solo) masterStatus.Text = $"Reaction A: {TimeSpan.FromSeconds(Math.Max(0, elapsed)):hh\\:mm\\:ss} / {TimeSpan.FromSeconds(Math.Max(0, duration)):hh\\:mm\\:ss}";
-        if (Master.TransportNotice is { } notice) masterStatus.Text = notice;
+        if (Master.TransportNotice == null)
+            masterStatus.Text = $"{TimeSpan.FromSeconds(Math.Max(0, elapsed)):hh\\:mm\\:ss}  /  {TimeSpan.FromSeconds(Math.Max(0, duration)):hh\\:mm\\:ss}";
     }
     private void SelectPane(PlayerPane pane)
     {

@@ -18,10 +18,22 @@ internal sealed class PlayerPane : UserControl
     private bool dragging;
     private bool updatingVolume;
     internal event Action? VolumeEdited;
+    internal event Action<int>? VolumeDisplayed;
+    private int displayedVolume = -1;
+    private void DisplayVolume(double value)
+    {
+        int percent = (int)Math.Round(Math.Clamp(value, 0, 100));
+        if (displayedVolume == percent) return;
+        displayedVolume = percent;
+        volumeCaption.Text = $"Volume {percent}%";
+        VolumeDisplayed?.Invoke(percent);
+    }
+    internal void EditVolume(int value) => Execute(() => { VolumeEdited?.Invoke(); SetVolume(value); });
     internal double Volume => Player?.Number("volume") ?? volume.Value;
     internal void SetVolume(double value)
     {
         Player?.Set("volume", Math.Clamp(value, 0, 100).ToString(CultureInfo.InvariantCulture));
+        DisplayVolume(value);
         updatingVolume = true;
         try { volume.Value = (int)Math.Round(Math.Clamp(value, 0, 100)); } finally { updatingVolume = false; }
     }
@@ -88,7 +100,7 @@ internal sealed class PlayerPane : UserControl
         subtitles.DropDownOpening += (_, _) => RefreshTrackMenu(true);
         var mixer = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 32, BackColor = SystemColors.Control, WrapContents = false };
         mixer.Controls.Add(volumeCaption);
-        volume.ValueChanged += (_, _) => { if (!updatingVolume) Execute(() => { int desired = volume.Value; VolumeEdited?.Invoke(); SetVolume(desired); }); };
+        volume.ValueChanged += (_, _) => { if (!updatingVolume) EditVolume(volume.Value); };
         mixer.Controls.Add(volume);
         Controls.Add(video);
         Controls.Add(timeline);
@@ -114,7 +126,8 @@ internal sealed class PlayerPane : UserControl
     {
         PlayerTheme.Apply(this);
         heading.Font = new Font("Segoe UI Semibold", 9f);
-        heading.Height = 48;
+        heading.Height = 44;
+        heading.Padding = new Padding(8, 0, 0, 0);
         var accent = Role.StartsWith("Reaction") ? PlayerTheme.Accent : PlayerTheme.Orange;
         heading.ForeColor = accent; timeline.Accent = volume.Accent = accent;
         volume.AccessibleName = Role + " volume"; timeline.AccessibleName = Role + " timeline";
@@ -122,7 +135,8 @@ internal sealed class PlayerPane : UserControl
         timeline.HoverText = f => TimeSpan.FromSeconds(f * (Player?.Number("duration") ?? 0)).ToString(@"hh\:mm\:ss");
         status.ForeColor = PlayerTheme.Muted;
         timeline.AutoSize = false; timeline.Height = 28;
-        volume.AutoSize = false; volume.Height = 26;
+        volume.AutoSize = false; volume.Height = 26; volume.Width = 198;
+        volumeCaption.ForeColor = accent;
         // Split opening from transport so every action fits the narrow inspector.
         var strip = Controls.OfType<ToolStrip>().First(s => s.Items.Cast<ToolStripItem>().Any(i => i.Text == "Open video"));
         var opening = new ToolStrip { Dock = DockStyle.Top };
@@ -275,7 +289,7 @@ internal sealed class PlayerPane : UserControl
     internal void UpdatePlayback()
     {
         if (Player == null) return;
-        volumeCaption.Text = $"Volume {Volume:0}%";
+        DisplayVolume(Volume);
         foreach (var strip in Controls.OfType<ToolStrip>())
             foreach (ToolStripItem item in strip.Items)
             {

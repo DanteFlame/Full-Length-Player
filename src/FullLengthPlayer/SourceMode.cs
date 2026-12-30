@@ -54,9 +54,8 @@ internal sealed partial class MainForm
         setupTabs[1].Enabled = setupTabs[2].Enabled = visible;
         compositionBar.Enabled = visible;
         if (!visible) { ShowSetupPage(0); SelectPane(Reaction); }
-        masterBar.Items[0].Text = visible ? "BOTH" : "A ONLY";
-        masterBar.Items[1].ToolTipText = visible ? "Play / pause both · K or Space" : "Play / pause A · K or Space";
         Composition.Arrange();
+        ArrangeDesktopTransport();
         if (relock && Master.Snapshot() is { } pair)
         {
             try { Master.SetOffset(Master.Offset, pair.ATime); }

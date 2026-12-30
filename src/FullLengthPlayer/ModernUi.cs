@@ -2,7 +2,7 @@ namespace FullLengthPlayer;
 
 internal sealed partial class MainForm
 {
-    private readonly Panel transportPanel = new() { Dock = DockStyle.Bottom, Height = 106 };
+    private readonly Panel transportPanel = new() { Dock = DockStyle.Bottom, Height = 116 };
     private readonly Panel inspector = new() { Dock = DockStyle.Right, Width = 352, Padding = new Padding(12) };
     private readonly Panel inspectorPages = new() { Dock = DockStyle.Fill };
     private readonly ToolStripButton setupButton = new("Setup") { CheckOnClick = true, Checked = true };
@@ -62,20 +62,7 @@ internal sealed partial class MainForm
         sessionBar.LayoutStyle = ToolStripLayoutStyle.HorizontalStackWithOverflow;
         BuildHeader();
 
-        // Existing handlers and keyboard mappings remain the source of behavior.
-        foreach (ToolStripItem item in masterBar.Items.Cast<ToolStripItem>().ToArray())
-        {
-            if (item is ToolStripButton b && (b.Text.Contains("0.25") || b.Text.Contains("↔") || b.Text == "Favorite settings"))
-                speedMenu.DropDownItems.Add(item);
-        }
-        masterBar.Items[0].Text = "BOTH";
-        masterBar.Items[1].Text = "Play / pause";
-        masterBar.Items[2].Text = "−5 s"; masterBar.Items[3].Text = "+5 s";
-        masterBar.AutoSize = false; masterBar.Height = 38;
-        masterStatus.Height = 24; masterStatus.Padding = new Padding(12, 0, 0, 0);
-        masterTimeline.AutoSize = false; masterTimeline.Height = 32;
-        transportPanel.Padding = new Padding(8, 6, 8, 4);
-        transportPanel.Controls.Add(masterStatus); transportPanel.Controls.Add(masterTimeline); transportPanel.Controls.Add(masterBar);
+        BuildDesktopTransport();
 
         var tabs = new TableLayoutPanel { Dock = DockStyle.Top, Height = 42, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
         string[] names = { "Media", "Layout", "Sync" };
@@ -83,6 +70,12 @@ internal sealed partial class MainForm
         {
             int index = i; tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
             var tab = new Button { Text = names[i], Dock = DockStyle.Fill, Margin = new Padding(0, 0, 3, 6), AccessibleName = names[i] + " setup" };
+            tab.Paint += (_, e) =>
+            {
+                if (index != setupPage) return;
+                using var accent = new SolidBrush(PlayerTheme.Accent);
+                e.Graphics.FillRectangle(accent, 0, tab.Height - 3, tab.Width, 3);
+            };
             tab.Click += (_, _) => ShowSetupPage(index); tabs.Controls.Add(tab, i, 0); setupTabs.Add(tab);
         }
         var media = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
@@ -100,37 +93,70 @@ internal sealed partial class MainForm
         settings.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 152));
         int settingRow = 0;
         void AddRow(int height) { settings.RowCount++; settings.RowStyles.Add(new RowStyle(SizeType.Absolute, height)); }
-        void Group(string title, string[] keys)
+        var headings = new List<(Label Label, Color Accent)>();
+        MediaSlider PercentSlider(string key, Color accent)
+        {
+            var number = (NumericUpDown)layoutInputs[key];
+            var slider = new MediaSlider { Minimum = (int)number.Minimum, Maximum = (int)number.Maximum,
+                Value = (int)number.Value, Dock = DockStyle.Fill, Margin = Padding.Empty, AccessibleName = key + " slider", Accent = accent };
+            slider.HoverText = f => $"{Math.Round(slider.Minimum + f * (slider.Maximum - slider.Minimum))}%";
+            slider.ValueChanged += (_, _) => { if ((int)number.Value != slider.Value) number.Value = slider.Value; };
+            number.ValueChanged += (_, _) => slider.Value = (int)number.Value;
+            return slider;
+        }
+        void Group(string title, string[] keys, Color accent)
         {
             AddRow(32);
             var header = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
             var reset = new Button { Text = "Reset", Dock = DockStyle.Right, Width = 58, AccessibleName = "Reset " + title };
             var label = new Label { Text = title, UseMnemonic = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+            headings.Add((label, accent));
+            label.Font = new Font("Segoe UI Semibold", 10f);
             header.Controls.Add(label); header.Controls.Add(reset);
             reset.Click += (_, _) => ResetLayoutGroup(keys);
             settings.Controls.Add(header, 0, settingRow++); settings.SetColumnSpan(header, 2);
-            for (int i = 0; i < keys.Length; i += 2)
+            if (keys.Contains("Source edge"))
             {
-                AddRow(20); AddRow(keys.Skip(i).Take(2).Contains("Source edge") ? 104 : 28);
+                AddRow(22); AddRow(32); AddRow(22); AddRow(28); AddRow(28);
+                void Cell(Control control, int col, int row)
+                {
+                    control.Dock = DockStyle.Fill;
+                    control.Margin = new Padding(0, 0, 8, 3);
+                    settings.Controls.Add(control, col, settingRow + row);
+                }
+                Cell(new Label { Text = "Canvas" }, 0, 0);
+                Cell(layoutInputs["Canvas"], 0, 1);
+                Cell(new Label { Text = "Source size %" }, 0, 2);
+                Cell(layoutInputs["Source %"], 0, 3);
+                Cell(PercentSlider("Source %", accent), 0, 4);
+                Cell(new Label { Text = "Source position" }, 1, 0);
+                Cell(layoutInputs["Source edge"], 1, 1);
+                settings.SetRowSpan(layoutInputs["Source edge"], 4);
+                settingRow += 5;
+            }
+            else for (int i = 0; i < keys.Length; i += 2)
+            {
+                AddRow(20); AddRow(30);
                 for (int column = 0; column < 2 && i + column < keys.Length; column++)
                 {
                     string key = keys[i + column]; var input = layoutInputs[key];
-                    var caption = new Label { Text = key == "Source edge" ? "Source position" : key, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 6, 0) };
+                    var caption = new Label { Text = key, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 6, 0) };
                     input.Dock = DockStyle.Top; input.Anchor = AnchorStyles.Top | AnchorStyles.Left;
                     input.Margin = new Padding(0, 0, 6, 0);
                     settings.Controls.Add(caption, column, settingRow);
                     settings.Controls.Add(input, column, settingRow + 1);
+                    if (key == "Reaction zoom %") settings.Controls.Add(PercentSlider(key, accent), 1, settingRow + 1);
                 }
                 settingRow += 2;
             }
             AddRow(8); settingRow++;
         }
-        Group("Canvas & source", new[] { "Canvas", "Source edge", "Source %" });
-        Group("Reaction crop", new[] { "Crop top %", "Crop bottom %" });
-        Group("Reaction framing", new[] { "Pan X %", "Pan Y %", "Reaction zoom %" });
+        Group("Canvas & source", new[] { "Canvas", "Source edge", "Source %" }, PlayerTheme.Orange);
+        Group("Reaction crop", new[] { "Crop top %", "Crop bottom %" }, PlayerTheme.Accent);
+        Group("Reaction framing", new[] { "Pan X %", "Pan Y %", "Reaction zoom %" }, PlayerTheme.Accent);
         compositionBar.Controls.Add(settings);
         foreach (var unused in oldLayout.Where(c => c.Parent == null)) unused.Dispose();
-        compositionBar.Controls.Add(new Label { Text = "Drag a free source corner to resize.\nReaction anchors to the opposite edge\nor corner. Pan adjusts from that anchor.", Width = 300, Height = 60, Margin = new Padding(0, 8, 0, 0) });
+        compositionBar.Controls.Add(new Label { Text = "Drag an orange corner to resize B.\nA anchors opposite B.", Width = 300, Height = 60, Margin = new Padding(0, 8, 0, 0) });
         setupPages.Add(compositionBar);
         syncBar.Dock = DockStyle.Fill; syncBar.FlowDirection = FlowDirection.TopDown; syncBar.WrapContents = false;
         foreach (Control c in syncBar.Controls)
@@ -151,7 +177,6 @@ internal sealed partial class MainForm
         PairSync("Lock current alignment", "Unlock", 216);
         PairSync("−0.05 s", "+0.05 s", 147);
         syncStatus.AutoSize = false; syncStatus.Size = new Size(300, 130);
-        offsetInput.Width = 180;
         setupPages.Add(syncBar);
         foreach (Control page in setupPages) { inspectorPages.Controls.Add(page); page.Visible = false; }
         inspector.Controls.Add(inspectorPages); inspector.Controls.Add(tabs);
@@ -168,14 +193,12 @@ internal sealed partial class MainForm
         }
         setupButton.ForeColor = PlayerTheme.Accent;
         showSource.ForeColor = PlayerTheme.Orange;
-        masterStatus.ForeColor = PlayerTheme.Muted;
+        foreach (var heading in headings) heading.Label.ForeColor = heading.Accent;
+        syncStatus.ForeColor = PlayerTheme.Accent;
+        offsetInput.Width = 300;
+        foreach (var tab in setupTabs) tab.Font = new Font("Segoe UI Semibold", 10f);
+        StyleDesktopTransport();
         Reaction.ApplyModernStyle(); Source.ApplyModernStyle();
-        masterBar.Items[1].Font = new Font("Segoe UI Semibold", 11f);
-        masterBar.Items[1].BackColor = PlayerTheme.Raised;
-        masterBar.Items[1].Padding = new Padding(12, 2, 12, 2);
-        masterBar.Items[1].ToolTipText = "Play / pause both · K or Space";
-        masterBar.Items[2].Text = "↶ 5s"; masterBar.Items[2].ToolTipText = "Back five seconds · J";
-        masterBar.Items[3].Text = "5s ↷"; masterBar.Items[3].ToolTipText = "Forward five seconds · L";
         speedMenu.ToolTipText = "Shared speed · A / S / D / G";
         replayButton.ToolTipText = "Commentary replay · H";
         masterTimeline.AccessibleName = "Shared timeline";
@@ -221,6 +244,8 @@ internal sealed partial class MainForm
     {
         if (setupPages.Count == 0) return;
         appHeader.Visible = transportPanel.Visible = !Fullscreen;
+        transportPanel.Height = LogicalToDeviceUnits(!setupWanted && ClientSize.Width >= LogicalToDeviceUnits(680) ? 92 : 116);
+        ArrangeDesktopTransport();
         // Keep a usable preview in narrow windows. Setup remains explicitly available.
         inspector.Visible = !Fullscreen && setupWanted;
         inspector.Width = Math.Min((int)(352 * DeviceDpi / 96f), Math.Max(260, ClientSize.Width - 180));

@@ -12,6 +12,7 @@ internal sealed class MediaSlider : Control
     public int Maximum { get => maximum; set { maximum = Math.Max(minimum, value); Value = this.value; Invalidate(); } }
     public int Value { get => value; set { int next = Math.Clamp(value, minimum, maximum); if (this.value == next) return; this.value = next; Invalidate(); ValueChanged?.Invoke(this, EventArgs.Empty); } }
     internal bool WheelAdjust { get; set; }
+    internal bool Primary { get; set; }
     internal Color Accent { get; set; } = PlayerTheme.Accent;
     internal Func<double, string>? HoverText { get; set; }
     internal (double Start, double End)? SharedRange { get; set; }
@@ -60,8 +61,9 @@ internal sealed class MediaSlider : Control
             using var band = new Pen(PlayerTheme.Orange, 2);
             e.Graphics.DrawLine(band, 10 + width * (float)range.Start, y + 7, 10 + width * (float)range.End, y + 7);
         }
-        using var knob = new SolidBrush(Enabled ? Accent : PlayerTheme.Muted);
-        e.Graphics.FillEllipse(knob, x - 5, y - 5, 10, 10);
+        using var knob = new SolidBrush(!Enabled ? PlayerTheme.Muted : Primary ? PlayerTheme.Ink : Accent);
+        float r = Primary ? LogicalToDeviceUnits(7) : 5;
+        e.Graphics.FillEllipse(knob, x - r, y - r, r * 2, r * 2);
         if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -2, -2), PlayerTheme.Muted, BackColor);
     }
     protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }

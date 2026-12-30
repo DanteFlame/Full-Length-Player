@@ -43,7 +43,7 @@ internal sealed class CompositionView : Panel
         for (int i = 0; i < grips.Length; i++)
         {
             int corner = i;
-            var grip = grips[i] = new Panel { BackColor = Color.DodgerBlue, Cursor = i is 0 or 3 ? Cursors.SizeNWSE : Cursors.SizeNESW };
+            var grip = grips[i] = new Panel { BackColor = PlayerTheme.Orange, Cursor = i is 0 or 3 ? Cursors.SizeNWSE : Cursors.SizeNESW };
             canvas.Controls.Add(grip); grip.BringToFront();
             grip.MouseDown += (_, e) => { if (e.Button != MouseButtons.Left) return; resizing = true; dragCorner = corner; dragStart = Cursor.Position; dragWidth = SourceBounds.Width; grip.Capture = true; };
             grip.MouseMove += (_, _) =>

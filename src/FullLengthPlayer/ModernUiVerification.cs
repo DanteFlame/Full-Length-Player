@@ -96,9 +96,17 @@ internal sealed partial class MainForm
         }
         await VerifyPolish(report);
         await VerifyAnchors(report);
-        int width = Composition.Width;
+        int width = Composition.Width, setupHeight = transportPanel.Height;
         setupButton.Checked = false; await Task.Delay(100);
         Check(Composition.Width > width + 200, "Setup toggle did not expand preview");
+        Check(transportPanel.Height < setupHeight && !mixA.Visible && !mixB.Visible
+            && masterTimeline.Visible && playButton.Visible && !replayButton.IsOnOverflow && !speedMenu.IsOnOverflow,
+            "Watch transport did not compact or lost actions");
+        using (var watch = new Bitmap(ClientSize.Width, ClientSize.Height))
+        {
+            using (var g = Graphics.FromImage(watch)) g.CopyFromScreen(PointToScreen(Point.Empty), Point.Empty, watch.Size);
+            watch.Save(report + ".ui-watch.png");
+        }
         ToggleFullscreen(); await Task.Delay(100);
         Check(Composition.Size == ClientSize && !inspector.Visible, "Fullscreen chrome remained visible");
         ToggleFullscreen(); await Task.Delay(100);
@@ -110,6 +118,8 @@ internal sealed partial class MainForm
         Check(layoutInputs.Count == 8 && layoutInputs.Values.All(c => !c.IsDisposed), "Layout controls lost");
         ClientSize = new Size(640, 480); await Task.Delay(100);
         Check(setupButton.Available && sessionBar.Visible && masterBar.Visible, "Small window lost access to controls");
+        Check(backFive.Left >= 0 && forwardFive.Right <= masterBar.Left && masterBar.Right <= transportPanel.Width,
+            "Compact transport overlaps");
         ShowSetupPage(0);
     }
 }

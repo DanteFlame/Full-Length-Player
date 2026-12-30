@@ -29,6 +29,7 @@ internal sealed partial class MainForm
         Reaction.LoadVideo(media);
         await Wait(() => Master.Ready && a.Number("video-params/w") > 0 && a.Get("seeking") == "no", "A alone failed to load");
         Composition.Arrange(); UpdateMaster();
+        Check(!mixB.Visible && !overlapKey.Visible && playButton.Enabled, "Solo transport exposed paired actions");
         var canvas = Composition.CanvasBounds;
         Check(BothPaused() && b.FilesLoaded == 0 && masterBar.Enabled && masterTimeline.Enabled && !syncBar.Enabled
             && Master.TimelineStart == 0 && Math.Abs(Master.TimelineEnd - 40) < .2 && Hud.Timeline.SharedRange == null,
