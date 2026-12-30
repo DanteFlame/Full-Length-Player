@@ -4,9 +4,9 @@ $Executable = (Resolve-Path $Executable).Path
 $results = Join-Path $PSScriptRoot '../test-results'
 New-Item -ItemType Directory -Force $results | Out-Null
 $results = (Resolve-Path $results).Path
-$archive = Join-Path $env:TEMP 'flp-ffmpeg.7z'
-Invoke-WebRequest 'https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20260901/ffmpeg-x86_64-git-b1f564bda.7z' -OutFile $archive
-if ((Get-FileHash $archive).Hash -ne 'f3e64c10b36d86c88d9cd08c5f36a453b9dba57a80ee38480aba94f1782a0fc2') { throw 'FFmpeg checksum mismatch.' }
+$archive = Join-Path $env:TEMP 'flp-ffmpeg-20261210.7z'
+Invoke-WebRequest 'https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/ffmpeg-x86_64-git-a08586ab6.7z' -OutFile $archive
+if ((Get-FileHash $archive).Hash -ne '88538a10a86184e29afbeae821af0939fef3bcbd4e704c018876a3c2d24a8cee') { throw 'FFmpeg checksum mismatch.' }
 & 7z x $archive "-o$results/ffmpeg" -y | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'FFmpeg extraction failed.' }
 $ffmpeg = (Get-ChildItem "$results/ffmpeg" -Filter ffmpeg.exe -Recurse | Select-Object -First 1).FullName

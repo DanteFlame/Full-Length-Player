@@ -1,14 +1,14 @@
 # Bundled playback engine
 
-libmpv is from https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20260901
-Asset: mpv-dev-x86_64-20260901-git-02a595ddc1.7z
-SHA-256: 680feac97f2da3721e331d6b10d2d0e3e02f1113be068fac06aff7f833a165d4
+libmpv is from https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210
+Asset: mpv-dev-x86_64-20261210-git-afd386480c.7z
+SHA-256: 9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5
 
-MPV source: https://github.com/mpv-player/mpv/tree/02a595ddc1
-Build recipes and dependency definitions: https://github.com/shinchiro/mpv-winbuild-cmake/tree/cd1edc1
-MPV licensing: https://github.com/mpv-player/mpv/blob/02a595ddc1/Copyright
+MPV source: https://github.com/mpv-player/mpv/tree/afd386480c
+Build recipes and dependency definitions: https://github.com/shinchiro/mpv-winbuild-cmake/tree/75033c1e5b207aee88d0c44a5839331ba64dfb5d
+MPV licensing: https://github.com/mpv-player/mpv/blob/afd386480c/Copyright
 MPV documentation: https://mpv.io/manual/master/
-Client API: https://github.com/mpv-player/mpv/blob/02a595ddc1/include/mpv/client.h
+Client API: https://github.com/mpv-player/mpv/blob/afd386480c/include/mpv/client.h
 
 The original development distribution, including any upstream notices/headers,
 is retained in mpv-distribution beside the EXE. The copied libmpv DLL is identical.
@@ -16,8 +16,11 @@ MPV and its dependencies retain their respective upstream licenses; bundling the
 does not relicense them as application code. Consult upstream Copyright and the
 pinned build recipes for the GPL/LGPL and other component terms and source locations.
 
-CI fixture generation uses FFmpeg build b1f564bda from the same release, verified
-by SHA-256. FFmpeg is a test tool and is not included in the application artifact.
+CI fixture generation uses ffmpeg-x86_64-git-a08586ab6.7z from the same release.
+SHA-256: 88538a10a86184e29afbeae821af0939fef3bcbd4e704c018876a3c2d24a8cee
+FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/a08586ab61540afbf523538f6896af8969a22483
+Upstream build run for both archives: https://github.com/shinchiro/mpv-winbuild-cmake/actions/runs/48435676886
+FFmpeg is a test tool and is not included in the application artifact.
 
 Vulkan loader: official LunarG runtime components 1.4.357.0, downloaded from
 https://sdk.lunarg.com/sdk/download/1.4.357.0/windows/vulkan-runtime-components.zip

@@ -1,8 +1,8 @@
 param([Parameter(Mandatory)][string]$Destination)
 $ErrorActionPreference = 'Stop'
-$archive = Join-Path $env:TEMP 'flp-mpv-20260901.7z'
-$url = 'https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20260901/mpv-dev-x86_64-20260901-git-02a595ddc1.7z'
-$hash = '680feac97f2da3721e331d6b10d2d0e3e02f1113be068fac06aff7f833a165d4'
+$archive = Join-Path $env:TEMP 'flp-mpv-20261210.7z'
+$url = 'https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z'
+$hash = '9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5'
 if (!(Test-Path $archive) -or (Get-FileHash $archive).Hash -ne $hash) { Invoke-WebRequest $url -OutFile $archive }
 if ((Get-FileHash $archive).Hash -ne $hash) { throw 'libmpv archive checksum mismatch.' }
 $sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source
