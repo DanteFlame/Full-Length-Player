@@ -2,6 +2,60 @@ namespace FullLengthPlayer;
 
 internal sealed partial class MainForm
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetSystemMenu(IntPtr window, bool revert);
+
+    private async Task VerifyWindowFrame(string report)
+    {
+        static void Check(bool ok, string why)
+        {
+            if (!ok) throw new InvalidOperationException("Window frame: " + why);
+        }
+        static IntPtr Pack(Point p) => (IntPtr)((p.Y << 16) | (p.X & 0xffff));
+        int Hit(Point screen) => FrameMessage(Handle, NcHitTest, IntPtr.Zero, Pack(screen)).ToInt32();
+        Check(ShowInTaskbar && GetSystemMenu(Handle, false) != IntPtr.Zero && !HandleShortcut(Keys.Alt | Keys.F4, Point.Empty),
+            "System menu, taskbar or Alt+F4 routing lost");
+        if (!integratedFrame) return;
+        await Task.Delay(150);
+        int y = appHeader.Height / 2;
+        var caption = appHeader.PointToScreen(new Point(LogicalToDeviceUnits(90), y));
+        Check(ScreenPoint(Pack(new Point(-1250, -45))) == new Point(-1250, -45), "Signed screen coordinates");
+        Check(Hit(caption) == 2 && Hit(appHeader.PointToScreen(new Point(22, y))) == 3, "Caption or system icon hit test");
+        Check(Hit(appHeader.PointToScreen(new Point(100, 1))) == 12 &&
+            Hit(appHeader.PointToScreen(new Point(1, 1))) == 13 &&
+            Hit(appHeader.PointToScreen(new Point(appHeader.Width - 2, 1))) == 14, "Top resize zones");
+        Check(Hit(sessionBar.PointToScreen(new Point(setupButton.Bounds.Left + 6, setupButton.Bounds.Top + 8))) == 1,
+            "Setup behaves as a drag region");
+        foreach (var button in new[] { minimizeWindow, maximizeWindow, closeWindow })
+            Check(button.Visible && !string.IsNullOrEmpty(button.AccessibleName)
+                && Hit(button.PointToScreen(new Point(button.Width / 2, button.Height / 2))) == 1, "Caption control inaccessible");
+        Check(PointToScreen(Point.Empty).Y == Top, "Separate Windows title still present");
+        var normal = Bounds;
+        FrameMessage(Handle, 0xA3, (IntPtr)2, Pack(caption)); // WM_NCLBUTTONDBLCLK, HTCAPTION
+        await Task.Delay(180);
+        Check(WindowState == FormWindowState.Maximized && maximizeWindow.AccessibleName == "Restore", "Double-click maximize");
+        var work = Screen.FromControl(this).WorkingArea;
+        var client = RectangleToScreen(ClientRectangle);
+        Check(Rectangle.Inflate(work, 2, 2).Contains(client), "Maximized client crosses the work area");
+        using (var shot = new Bitmap(appHeader.Width, appHeader.Height))
+        {
+            using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(appHeader.PointToScreen(Point.Empty), Point.Empty, shot.Size);
+            shot.Save(report + ".ui-header-maximized.png");
+        }
+        ToggleFullscreen(); await Task.Delay(100);
+        Check(!appHeader.Visible && Bounds == Screen.FromControl(this).Bounds, "Fullscreen bounds");
+        ToggleFullscreen(); await Task.Delay(150);
+        Check(WindowState == FormWindowState.Maximized && appHeader.Visible, "Lost maximized state");
+        maximizeWindow.PerformClick(); await Task.Delay(150);
+        Check(WindowState == FormWindowState.Normal && Bounds == normal, "Lost normal restore bounds");
+        minimizeWindow.PerformClick(); await Task.Delay(150);
+        Check(WindowState == FormWindowState.Minimized, "Minimize command");
+        FrameMessage(Handle, SysCommand, (IntPtr)RestoreCommand, IntPtr.Zero);
+        await Task.Delay(150);
+        Check(WindowState == FormWindowState.Normal && Bounds == normal, "Taskbar-style restore");
+        Activate();
+    }
+
     internal async Task VerifyModernUi(string report)
     {
         void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException("Modern UI: " + message); }
@@ -9,6 +63,7 @@ internal sealed partial class MainForm
         var a = Reaction.Surface.Handle; var b = Source.Surface.Handle;
         ClientSize = new Size(1000, 700); Location = new Point(0, 0);
         setupButton.Checked = true;
+        await VerifyWindowFrame(report);
         var help = sessionBar.Items.OfType<ToolStripDropDownButton>().Single(i => i.Text == "Help");
         Check(help.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text).Order().SequenceEqual(new[] { "Appearance…", "Playback diagnostics…" }), "Help tools missing");
         Check(!sessionBar.Items.OfType<ToolStripDropDownButton>().Single(i => i.Text == "Session").DropDownItems.Cast<ToolStripItem>().Any(i => i.Text is "Appearance…" or "Playback diagnostics…"), "Help tools remain in Session");

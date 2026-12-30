@@ -2,7 +2,6 @@ namespace FullLengthPlayer;
 
 internal sealed partial class MainForm
 {
-    private readonly Panel appHeader = new() { Dock = DockStyle.Top, Height = 52 };
     private readonly Panel transportPanel = new() { Dock = DockStyle.Bottom, Height = 106 };
     private readonly Panel inspector = new() { Dock = DockStyle.Right, Width = 352, Padding = new Padding(12) };
     private readonly Panel inspectorPages = new() { Dock = DockStyle.Fill };
@@ -25,10 +24,9 @@ internal sealed partial class MainForm
         foreach (ToolStripItem item in sessionBar.Items.Cast<ToolStripItem>().ToArray())
             (item.Text is "Appearance…" or "Playback diagnostics…" ? helpMenu : sessionMenu).DropDownItems.Add(item);
         sessionBar.Items.Add(sessionMenu);
-        sessionBar.Items.Add(new ToolStripSeparator());
+        sessionBar.Items.Add(helpMenu);
         setupButton.CheckedChanged += (_, _) => { setupWanted = setupButton.Checked; LayoutModernChrome(); };
-        sessionBar.Items.Add(setupButton);
-        sessionBar.Items.Add(showSource);
+
         showSource.Click += async (_, _) =>
         {
             if (Master.Solo && deferredSource != null && !CanCaptureSession)
@@ -56,13 +54,13 @@ internal sealed partial class MainForm
         Source.MediaReplaced += () => restoreLock = false;
         var fullscreenButton = new ToolStripButton("Fullscreen  ↗");
         fullscreenButton.Click += (_, _) => ToggleFullscreen();
+        fullscreenButton.Alignment = showSource.Alignment = setupButton.Alignment = ToolStripItemAlignment.Right;
         sessionBar.Items.Add(fullscreenButton);
-        sessionBar.Items.Add(helpMenu);
+        sessionBar.Items.Add(showSource);
+        sessionBar.Items.Add(setupButton);
         sessionBar.Dock = DockStyle.Fill; sessionBar.AutoSize = false;
         sessionBar.LayoutStyle = ToolStripLayoutStyle.HorizontalStackWithOverflow;
-        var brand = new Label { Text = "FULL LENGTH PLAYER", Dock = DockStyle.Left, Width = 260, Padding = new Padding(54, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI Semibold", 11f), AutoEllipsis = true };
-        brand.Paint += (_, e) => { if (Icon != null) { int size = (int)(32 * DeviceDpi / 96f); e.Graphics.DrawIcon(Icon, new Rectangle(12, (brand.Height - size) / 2, size, size)); } };
-        appHeader.Controls.Add(sessionBar); appHeader.Controls.Add(brand);
+        BuildHeader();
 
         // Existing handlers and keyboard mappings remain the source of behavior.
         foreach (ToolStripItem item in masterBar.Items.Cast<ToolStripItem>().ToArray())
@@ -159,6 +157,17 @@ internal sealed partial class MainForm
         inspector.Controls.Add(inspectorPages); inspector.Controls.Add(tabs);
         Controls.Add(inspector); Controls.Add(transportPanel); Controls.Add(appHeader);
         PlayerTheme.Apply(appHeader); PlayerTheme.Apply(transportPanel); PlayerTheme.Apply(inspector);
+        if (integratedFrame)
+        {
+            foreach (var button in new[] { minimizeWindow, maximizeWindow, closeWindow })
+            {
+                button.BackColor = PlayerTheme.Surface;
+                button.Cursor = Cursors.Default;
+                button.FlatAppearance.MouseOverBackColor = button == closeWindow ? Color.FromArgb(196, 43, 28) : PlayerTheme.Raised;
+            }
+        }
+        setupButton.ForeColor = PlayerTheme.Accent;
+        showSource.ForeColor = PlayerTheme.Orange;
         masterStatus.ForeColor = PlayerTheme.Muted;
         Reaction.ApplyModernStyle(); Source.ApplyModernStyle();
         masterBar.Items[1].Font = new Font("Segoe UI Semibold", 11f);

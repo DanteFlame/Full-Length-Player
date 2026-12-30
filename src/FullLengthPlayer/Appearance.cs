@@ -53,7 +53,7 @@ internal sealed partial class MainForm
     {
         var next = AppIcons.Load(id);
         try { if (save) AppIcons.Save(id); } catch { next.Dispose(); throw; }
-        Icon = next; var old = chosenIcon; chosenIcon = next; IconId = id; old?.Dispose();
+        Icon = next; var old = chosenIcon; chosenIcon = next; IconId = id; old?.Dispose(); appHeader.Invalidate();
     }
     private void ChooseIcon()
     {

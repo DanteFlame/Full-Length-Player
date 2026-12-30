@@ -70,7 +70,11 @@ internal static class PlayerTheme
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => e.Graphics.Clear(Surface);
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) { }
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
-        { e.TextColor = e.Item.Enabled ? Ink : Muted; base.OnRenderItemText(e); }
+        {
+            e.TextColor = !e.Item.Enabled ? Muted : e.Item is ToolStripButton { Checked: true } &&
+                (e.Item.ForeColor == Accent || e.Item.ForeColor == Orange) ? e.Item.ForeColor : Ink;
+            base.OnRenderItemText(e);
+        }
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
         { e.ArrowColor = Ink; base.OnRenderArrow(e); }
     }

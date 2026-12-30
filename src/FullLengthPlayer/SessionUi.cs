@@ -4,7 +4,6 @@ namespace FullLengthPlayer;
 internal sealed partial class MainForm
 {
     private readonly Dictionary<string, Control> layoutInputs = new();
-    private readonly ToolStrip sessionBar = new() { Dock = DockStyle.Top, GripStyle = ToolStripGripStyle.Hidden };
     private bool verificationMode, restoringSession, failedRestore;
     internal string RestoreStatus { get; private set; } = "Not started";
     private void BuildSessionControls()

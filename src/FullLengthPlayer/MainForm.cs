@@ -246,10 +246,12 @@ internal sealed partial class MainForm : Form, IMessageFilter
         SuspendLayout();
         if (!Fullscreen)
         {
-            windowBounds = Bounds; previousState = WindowState;
+            var display = Screen.FromControl(this).Bounds;
+            previousState = WindowState;
             WindowState = FormWindowState.Normal;
+            windowBounds = Bounds; // Restore first so maximized pixels never replace the normal window rectangle.
             FormBorderStyle = FormBorderStyle.None;
-            Bounds = Screen.FromControl(this).Bounds;
+            Bounds = display;
             Fullscreen = true;
         }
         else
@@ -259,6 +261,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
             Bounds = windowBounds; WindowState = previousState;
         }
         LayoutModernChrome();
+        LayoutHeader();
         Composition.ShowHandles = !Fullscreen;
         ActiveControl = null;
         ResumeLayout(true); Composition.Arrange();
