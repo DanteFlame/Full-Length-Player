@@ -26,11 +26,13 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     internal int CorrectionCount { get; private set; }
     private readonly SeekCoordinator seeks = new(seekClock, buffering);
     private bool Buffering(MpvPlayer p) => buffering?.Invoke(p) ?? p.Get("paused-for-cache") == "yes";
+    private long holdStarted;
+    private object? lastCompletedBufferHold;
     internal int BufferHoldCount { get; private set; }
     internal bool SeekingTogether => seeks.Waiting;
     internal bool ResumeAfterSeek => seeks.WillResume;
     internal bool SeekSuspended => seeks.Suspended;
-    internal object SeekDiagnostics => new { state = seeks.State, operation = seeks.Operation, bufferHoldCount = BufferHoldCount, waitReason = seeks.WaitReason, elapsedMilliseconds = seeks.ElapsedMilliseconds, timeoutMilliseconds = seeks.TimeoutMilliseconds, resumeWhenReady = seeks.WillResume, reactionTargetSeconds = seeks.ATarget, sourceTargetSeconds = seeks.BTarget };
+    internal object SeekDiagnostics => new { state = seeks.State, operation = seeks.Operation, bufferHoldCount = BufferHoldCount, lastCompletedBufferHold, waitReason = seeks.WaitReason, elapsedMilliseconds = seeks.ElapsedMilliseconds, timeoutMilliseconds = seeks.TimeoutMilliseconds, resumeWhenReady = seeks.WillResume, reactionTargetSeconds = seeks.ATarget, sourceTargetSeconds = seeks.BTarget };
     internal void CancelSeek() { seeks.StopWaiting(); SyncStatus = "Seek wait cancelled — both paused"; }
     private long nextCorrection;
     private bool sourceHeld, reactionHeld;
@@ -59,7 +61,7 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     {
         seeks.Cancel(); pausedForMismatch = false; sourceHeld = reactionHeld = false; Locked = false; Drift = null; SyncStatus = reason;
     }
-    internal void Reset() { Unlock(); Offset = 0; CorrectionCount = 0; BufferHoldCount = 0; nextCorrection = 0; }
+    internal void Reset() { Unlock(); Offset = 0; CorrectionCount = 0; BufferHoldCount = 0; lastCompletedBufferHold = null; nextCorrection = 0; }
     internal void CaptureAlignment()
     {
         var p = Snapshot() ?? throw new InvalidOperationException("Load both videos first.");
@@ -95,6 +97,14 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
         if (seeks.Waiting)
         {
             SyncStatus = seeks.Tick() ?? SyncStatus;
+            if (!seeks.Waiting && !seeks.Suspended && seeks.Operation is "Buffer recovery" or "Buffer realignment")
+            {
+                // Count the entire shared hold through any realignment, even if the user chose to stay paused.
+                lastCompletedBufferHold = new {
+                    durationMilliseconds = Environment.TickCount64 - holdStarted,
+                    realigned = seeks.Operation == "Buffer realignment"
+                };
+            }
             Settle(); return;
         }
         if (seeks.Suspended || !Locked) return;
@@ -135,6 +145,7 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
         if ((Buffering(p.A) || Buffering(p.B)) && (p.A.Get("pause") != "yes" || p.B.Get("pause") != "yes"))
         {
             seeks.HoldForBuffer(p, Offset, Buffering(p.A));
+            holdStarted = Environment.TickCount64;
             BufferHoldCount++;
             SyncStatus = "Buffering — holding both videos"; Settle(); return;
         }

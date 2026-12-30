@@ -14,6 +14,8 @@ internal sealed class NetworkVerification : IDisposable
     internal string BaseUrl { get; }
     internal ConcurrentBag<string> Accepted { get; } = new();
     internal int Rejected;
+    private readonly TaskCompletionSource segmentRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource releaseSegment = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal NetworkVerification(string directory)
     {
         this.directory = directory; listener.Start();
@@ -59,6 +61,27 @@ internal sealed class NetworkVerification : IDisposable
             {
                 var head = Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {body.Length}\r\n{extra}\r\n");
                 await stream.WriteAsync(head, cancellation.Token);
+                // Only the paced fixture delays delivery. Hold the seventh two-second
+                // segment (and any read-ahead beyond it) on the open HTTP connection.
+                if (route.StartsWith("/guard/paced/seg", StringComparison.Ordinal)
+                    && int.TryParse(Path.GetFileNameWithoutExtension(route).AsSpan(3), out int index))
+                {
+                    if (index >= 6)
+                    {
+                        segmentRequested.TrySetResult();
+                        await releaseSegment.Task.WaitAsync(cancellation.Token);
+                    }
+                    else
+                    {
+                        const int chunk = 16384;
+                        for (int i = 0; i < body.Length; i += chunk)
+                        {
+                            await Task.Delay(15, cancellation.Token);
+                            await stream.WriteAsync(body.AsMemory(i, Math.Min(chunk, body.Length - i)), cancellation.Token);
+                        }
+                        return;
+                    }
+                }
                 await stream.WriteAsync(body, cancellation.Token);
             }
             if (!allowed || route == "/deny")
@@ -89,7 +112,73 @@ internal sealed class NetworkVerification : IDisposable
     }
     public void Dispose() { cancellation.Cancel(); listener.Stop(); cancellation.Dispose(); }
 
-    internal static async Task Run(MainForm form, string media)
+    // No simulated cache properties. The application's normal timer and MPV
+    // decide when to hold, realign and resume the actual HLS/local pair.
+    private async Task<object> VerifyPacedHls(MainForm form, string media)
+    {
+        var a = form.Reaction.Player!; var b = form.Source.Player!;
+        var master = form.Master;
+        async Task WaitFor(Func<bool> ready, string stage)
+        {
+            long deadline = Environment.TickCount64 + 15000;
+            while (!ready())
+            {
+                if (Environment.TickCount64 >= deadline)
+                    throw new Exception($"Paced HLS: {stage} timed out. Segment requested={segmentRequested.Task.IsCompleted}, holds={master.BufferHoldCount}, seeking={master.SeekingTogether}.");
+                await Task.Delay(25);
+            }
+        }
+        bool Playing() => a.Get("pause") == "no" && b.Get("pause") == "no";
+        bool Paused() => a.Get("pause") == "yes" && b.Get("pause") == "yes";
+        double Drift() => Math.Abs(b.Number("time-pos") - a.Number("time-pos") - 3);
+        try
+        {
+            var url = BaseUrl + "/guard/paced/index.m3u8?token=fixture";
+            form.Source.LoadVideo(media);
+            form.Reaction.LoadNetwork(NetworkSource.Parse(url, NetworkSource.PatreonReferer, "X-Test: a,b\\c"));
+            await WaitFor(() => a.Get("path") == url && !b.IsNetworkMedia && a.Number("time-pos") > .3
+                && b.Number("time-pos") > .3 && a.Number("duration") > 30 && b.Number("duration") > 30, "start");
+            a.Set("pause", "yes"); b.Set("pause", "yes");
+            master.SetOffset(3, 2);
+            await WaitFor(() => !master.SeekingTogether && Paused() && Drift() < .15, "align");
+            int prior = master.BufferHoldCount;
+            master.TogglePause();
+            await WaitFor(() => Playing() && a.Number("time-pos") > 3, "play before starvation");
+            await WaitFor(() => segmentRequested.Task.IsCompleted && master.BufferHoldCount > prior
+                && master.SeekingTogether && master.ResumeAfterSeek && Paused(), "hold on cache starvation");
+            double heldA = a.Number("time-pos"), heldB = b.Number("time-pos");
+            await Task.Delay(400);
+            if (!Paused() || !master.SeekingTogether || Math.Abs(a.Number("time-pos") - heldA) > .12
+                || Math.Abs(b.Number("time-pos") - heldB) > .12)
+                throw new Exception("Paced HLS: playback advanced before segment release.");
+            releaseSegment.TrySetResult();
+            await WaitFor(() => !master.SeekingTogether && Playing() && a.Number("time-pos") > heldA + .3
+                && b.Number("time-pos") > heldB + .1, "resume after delivery");
+            double recoveredDrift = Drift();
+            if (!master.Locked || master.SeekSuspended || recoveredDrift > .15) throw new Exception($"Paced HLS: recovered drift {recoveredDrift:F3}s.");
+
+            master.TogglePause();
+            master.SeekReaction(22);
+            await WaitFor(() => !master.SeekingTogether && !master.SeekSuspended && Paused() && Math.Abs(a.Number("time-pos") - 22) < .12
+                && Drift() < .15, "paused seek after refill");
+            var report = PlaybackDiagnostics.Report(form.Reaction, form.Source, master: master);
+            if (report.Contains(BaseUrl) || report.Contains("token=fixture") || report.Contains("X-Test")
+                || report.Contains(NetworkSource.PatreonReferer) || report.Contains(media))
+                throw new Exception("Paced HLS: diagnostics exposed media identity or request data.");
+            using var json = System.Text.Json.JsonDocument.Parse(report);
+            var reaction = json.RootElement.GetProperty("reaction");
+            var hold = json.RootElement.GetProperty("sharedSeek").GetProperty("lastCompletedBufferHold");
+            if (string.IsNullOrEmpty(reaction.GetProperty("videoCodec").GetString())
+                || string.IsNullOrEmpty(reaction.GetProperty("videoDecoder").GetString())
+                || hold.GetProperty("durationMilliseconds").GetInt64() < 300)
+                throw new Exception("Paced HLS: missing decoder or hold evidence.");
+            return new { interruptedSegment = 6, recoveredDriftSeconds = recoveredDrift,
+                completedHold = hold.Clone(), pausedSeekVerified = true };
+        }
+        finally { releaseSegment.TrySetResult(); }
+    }
+
+    internal static async Task<object> Run(MainForm form, string media)
     {
         using var server = new NetworkVerification(Path.GetDirectoryName(media)!);
         var a = form.Reaction.Player!; var b = form.Source.Player!;
@@ -132,10 +221,12 @@ internal sealed class NetworkVerification : IDisposable
         form.Reaction.LoadNetwork(NetworkSource.Parse(server.BaseUrl + "/plain/video.mkv", "", ""));
         await Until(() => a.Number("time-pos") > 0.5 && a.Get("path") == server.BaseUrl + "/plain/video.mkv", "Plain network replacement failed.");
         Assert(server.Rejected == rejected, "Old headers leaked into the next source.");
+        var pacedHls = await server.VerifyPacedHls(form, media);
         form.Reaction.LoadNetwork(NetworkSource.Parse(server.BaseUrl + "/deny?secret=do-not-display", "", ""));
         await Until(() => form.Reaction.PlaybackError != null, "Forbidden response must surface a recoverable error.");
         Assert(!form.Reaction.PlaybackError!.Contains("secret"), "Error exposed a URL query.");
         form.Reaction.LoadVideo(media); form.Source.LoadVideo(Path.Combine(Path.GetDirectoryName(media)!, "source video.mkv"));
         await Until(() => a.Number("time-pos") > 0.5 && b.Number("time-pos") > 0.5 && form.Reaction.PlaybackError == null, "Local recovery after HTTP failure failed.");
+        return pacedHls;
     }
 }

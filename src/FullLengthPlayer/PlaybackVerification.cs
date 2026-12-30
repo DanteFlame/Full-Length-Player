@@ -320,7 +320,7 @@ internal static class PlaybackVerification
         transport.SetSpeed(1.5);
         transport.Unlock();
 
-        await NetworkVerification.Run(form, media);
+        var pacedHls = await NetworkVerification.Run(form, media);
         await YouTubeVerification.Run(form, media);
         await BoundaryVerification.Run(form);
         await AudioAlignmentVerification.Run();
@@ -330,7 +330,7 @@ internal static class PlaybackVerification
         await SetupVerification.Run(form, media);
         await TouchVerification.Run(form, media);
         await form.VerifyModernUi(report);
-        File.WriteAllText(report, JsonSerializer.Serialize(new { passed = true, milestone = 14, fullscreenTouch = true, speedNotice = true, newSession = true, pausedLoads = true, sixIconChoices = true, savedSessions = true, protectedSessionStorage = true, pausedSessionRestore = true, unionTimeline = true, fullscreenHud = true, audioConsensus = true, commentaryReplay = true, hoverVolumeWheel = true, oppositeReactionAnchor = true, audioAlignment = true, reactionPreambleAndDiscussion = true, youtubeDiagnostics = true, youtubeResolver = true, separateYouTubeAudio = true, offsetGrid005 = true, hlsPlayback = true, httpHeaderIsolation = true, hlsSharedSeek = true, httpFailureRecovery = true, canvas16x10 = true, composition = true, fullscreen = true, sharedShiftSpeed = true, nativeSurfaceRetention = true, sharedSpeed = true, speedToggles = true, hoverTargeting = true, coordinatedSeekResume = true, rapidSkips = true, favoritePreferences = true, fixedOffset = true, driftCorrection = true, offsetNudges = true, negativeOffset = true, manualUnlock = true, sharedPlayPause = true, sharedSeek = true, boundaryClamping = true, mpv = a.Get("mpv-version"), simultaneousVideo = true, simultaneousAudioDecode = true, audioOutput = "null (CI only)", independentPause = true, independentSeek = true, independentVolume = true, namedTrackMenus = true, trackIsolation = true, replacementBothPlayers = true }));
+        File.WriteAllText(report, JsonSerializer.Serialize(new { passed = true, milestone = 16, pacedHls, fullscreenTouch = true, speedNotice = true, newSession = true, pausedLoads = true, sixIconChoices = true, savedSessions = true, protectedSessionStorage = true, pausedSessionRestore = true, unionTimeline = true, fullscreenHud = true, audioConsensus = true, commentaryReplay = true, hoverVolumeWheel = true, oppositeReactionAnchor = true, audioAlignment = true, reactionPreambleAndDiscussion = true, youtubeDiagnostics = true, youtubeResolver = true, separateYouTubeAudio = true, offsetGrid005 = true, hlsPlayback = true, httpHeaderIsolation = true, hlsSharedSeek = true, httpFailureRecovery = true, canvas16x10 = true, composition = true, fullscreen = true, sharedShiftSpeed = true, nativeSurfaceRetention = true, sharedSpeed = true, speedToggles = true, hoverTargeting = true, coordinatedSeekResume = true, rapidSkips = true, favoritePreferences = true, fixedOffset = true, driftCorrection = true, offsetNudges = true, negativeOffset = true, manualUnlock = true, sharedPlayPause = true, sharedSeek = true, boundaryClamping = true, mpv = a.Get("mpv-version"), simultaneousVideo = true, simultaneousAudioDecode = true, audioOutput = "null (CI only)", independentPause = true, independentSeek = true, independentVolume = true, namedTrackMenus = true, trackIsolation = true, replacementBothPlayers = true }));
         form.Close();
     }
 }
