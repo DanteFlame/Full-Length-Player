@@ -43,16 +43,29 @@ $zip = Join-Path (Split-Path -Parent $root) 'FullLengthPlayer-win-x64.zip'
 $files = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force)
 $engines = @($files | Where-Object Name -EQ 'libmpv-2.dll')
 $engineHash = (Get-FileHash -LiteralPath (Join-Path $root 'libmpv-2.dll')).Hash
-foreach ($engine in $engines) {
-    if ((Get-FileHash -LiteralPath $engine.FullName).Hash -ne $engineHash) { throw 'Conflicting libmpv binaries.' }
-}
+if ($engines.Count -ne 1) { throw 'The package must contain exactly one libmpv-2.dll.' }
 foreach ($name in @('THIRD_PARTY.md', 'vulkan-1.dll', 'youtube/yt-dlp.exe', 'youtube/deno.exe',
         'youtube/yt-dlp-LICENSE.txt', 'youtube/yt-dlp-THIRD_PARTY_LICENSES.txt', 'youtube/deno-LICENSE.md')) {
     if ((Get-Item -LiteralPath (Join-Path $root $name)).Length -eq 0) { throw "Empty dependency: $name" }
 }
 if ($files.Name -contains 'ffmpeg.exe') { throw 'CI fixture generator included in the player.' }
+# In CI, compare the unpacked dependency and notice files with the verified
+# publish tree. This also covers upstream files without known license names.
+$fromZip = (Split-Path -Leaf $root) -eq 'launch test'
+if ($fromZip) {
+    $published = Join-Path (Split-Path -Parent $root) 'FullLengthPlayer-win-x64'
+    foreach ($name in @('mpv-distribution', 'vulkan-distribution', 'youtube', 'THIRD_PARTY.md', 'libmpv-2.dll', 'vulkan-1.dll')) {
+        foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $published $name) -Recurse -File -Force)) {
+            $relative = $file.FullName.Substring($published.Length + 1)
+            $copy = Join-Path $root $relative
+            if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) {
+                throw "Packaged dependency changed: $relative"
+            }
+        }
+    }
+}
 $package = [ordered]@{
-    zipBytes = if ((Split-Path -Leaf $root) -eq 'launch test') { (Get-Item -LiteralPath $zip).Length } else { $null }
+    zipBytes = if ($fromZip) { (Get-Item -LiteralPath $zip).Length } else { $null }
     extractedBytes = ($files | Measure-Object -Property Length -Sum).Sum
     files = $files.Count
     mpvCopies = $engines.Count

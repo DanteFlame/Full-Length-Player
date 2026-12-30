@@ -13,7 +13,8 @@ $native = Join-Path $Destination 'mpv-distribution'
 if ($LASTEXITCODE -ne 0) { throw 'Cannot unpack libmpv.' }
 $dll = @(Get-ChildItem $native -Recurse -Filter libmpv-2.dll)
 if ($dll.Count -ne 1) { throw 'Expected exactly one libmpv-2.dll.' }
-Copy-Item -LiteralPath $dll[0].FullName -Destination (Join-Path $Destination 'libmpv-2.dll')
+# The application loads the root DLL. Leave every other upstream file in place.
+Move-Item -LiteralPath $dll[0].FullName -Destination (Join-Path $Destination 'libmpv-2.dll')
 Get-Item (Join-Path $Destination 'libmpv-2.dll') | Select-Object Name, Length | Format-Table
 # This libmpv build imports the Vulkan loader even when using D3D11.
 # Ship the official redistributable beside the app; do not install machine-wide.
@@ -28,5 +29,5 @@ $signature = Get-AuthenticodeSignature $loaders[0].FullName
 if ($signature.Status -ne 'Valid') { throw "Vulkan loader signature invalid: $($signature.Status)" }
 Copy-Item -LiteralPath $loaders[0].FullName -Destination (Join-Path $Destination 'vulkan-1.dll')
 Get-FileHash $vulkanZip | Format-List
-# Keep upstream headers, license and other distribution documentation together.
+# Include the application notice alongside both upstream distributions.
 Copy-Item (Join-Path $PSScriptRoot '../docs/THIRD_PARTY.md') $Destination

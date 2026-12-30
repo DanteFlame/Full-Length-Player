@@ -129,8 +129,8 @@ internal sealed class MpvPlayer : IDisposable
     {
         [StructLayout(LayoutKind.Sequential)] internal struct Node { public IntPtr Value; public int Format; }
         [StructLayout(LayoutKind.Sequential)] internal struct NodeList { public int Count; public IntPtr Values, Keys; }
-        [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] internal static extern int mpv_set_property(IntPtr h, [MarshalAs(UnmanagedType.LPUTF8Str)] string n, int format, ref Node data);
         private const string Dll = "libmpv-2.dll";
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern int mpv_set_property(IntPtr h, [MarshalAs(UnmanagedType.LPUTF8Str)] string n, int format, ref Node data);
         [StructLayout(LayoutKind.Sequential)] internal struct Event { public int Id, Error; public ulong UserData; public IntPtr Data; }
         [StructLayout(LayoutKind.Sequential)] internal struct EndFile { public int Reason, Error; }
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr mpv_create();
