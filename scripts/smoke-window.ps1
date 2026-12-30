@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$Executable,
+    [ValidateSet('8', '10')][string]$Runtime = '8',
     [string]$ResultsDirectory = (Join-Path $PSScriptRoot '../test-results')
 )
 $ErrorActionPreference = 'Stop'
@@ -39,7 +40,16 @@ function Assert-Responsive([IntPtr]$Window) {
 # Inspect the actual extracted tree. Local build.ps1 can also run this
 # before a ZIP exists, directly against the publish directory.
 $root = Split-Path -Parent $Executable
-$zip = Join-Path (Split-Path -Parent $root) 'FullLengthPlayer-win-x64.zip'
+$nameBase = if ($Runtime -eq '10') { 'FullLengthPlayer-net10-candidate-win-x64' } else { 'FullLengthPlayer-win-x64' }
+$zip = Join-Path (Split-Path -Parent $root) "$nameBase.zip"
+$config = Get-Content -Raw -LiteralPath (Join-Path $root 'FullLengthPlayer.runtimeconfig.json') | ConvertFrom-Json
+$versions = @{}
+foreach ($framework in $config.runtimeOptions.includedFrameworks) {
+    $versions[$framework.name] = $framework.version
+}
+foreach ($framework in 'Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App') {
+    if ($versions[$framework] -notlike "$Runtime.0.*") { throw "Missing self-contained .NET $Runtime $framework" }
+}
 $files = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force)
 $engines = @($files | Where-Object Name -EQ 'libmpv-2.dll')
 $engineHash = (Get-FileHash -LiteralPath (Join-Path $root 'libmpv-2.dll')).Hash
@@ -53,7 +63,7 @@ if ($files.Name -contains 'ffmpeg.exe') { throw 'CI fixture generator included i
 # publish tree. This also covers upstream files without known license names.
 $fromZip = (Split-Path -Leaf $root) -eq 'launch test'
 if ($fromZip) {
-    $published = Join-Path (Split-Path -Parent $root) 'FullLengthPlayer-win-x64'
+    $published = Join-Path (Split-Path -Parent $root) $nameBase
     foreach ($name in @('mpv-distribution', 'vulkan-distribution', 'youtube', 'THIRD_PARTY.md', 'libmpv-2.dll', 'vulkan-1.dll')) {
         foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $published $name) -Recurse -File -Force)) {
             $relative = $file.FullName.Substring($published.Length + 1)
@@ -65,6 +75,7 @@ if ($fromZip) {
     }
 }
 $package = [ordered]@{
+    runtime = $versions
     zipBytes = if ($fromZip) { (Get-Item -LiteralPath $zip).Length } else { $null }
     extractedBytes = ($files | Measure-Object -Property Length -Sum).Sum
     files = $files.Count
@@ -106,7 +117,7 @@ foreach ($attempt in 1..2) {
         Start-Sleep -Seconds 2
         Assert-Responsive $window
         $process.Refresh()
-        foreach ($dll in 'libmpv-2.dll', 'vulkan-1.dll') {
+        foreach ($dll in 'coreclr.dll', 'libmpv-2.dll', 'vulkan-1.dll') {
             $loaded = @($process.Modules | Where-Object ModuleName -EQ $dll)
             if ($loaded.Count -ne 1 -or $loaded[0].FileName -ne (Join-Path $root $dll)) {
                 throw "Expected $dll to load from beside the executable."

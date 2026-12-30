@@ -16,6 +16,12 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     permissions:
       contents: write # Publish versioned ZIPs only after Windows verification.
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ${{ fromJSON(github.ref == 'refs/heads/feature/windows-preview-m16' && '[8,10]' || '[8]') }}
+    env:
+      PACKAGE: ${{ matrix.runtime == 10 && 'FullLengthPlayer-net10-candidate-win-x64' || 'FullLengthPlayer-win-x64' }}
     runs-on: windows-2022
     timeout-minutes: 15
     defaults:
@@ -25,18 +31,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '${{ matrix.runtime }}.0.x'
+      - name: Select corresponding SDK for runtime comparison
+        if: github.ref == 'refs/heads/feature/windows-preview-m16'
+        run: dotnet new globaljson --sdk-version ${{ matrix.runtime }}.0.100 --roll-forward latestFeature
       - name: Publish self-contained Windows executable
-        run: ./build.ps1 -SkipSmokeTest
+        run: ./build.ps1 -SkipSmokeTest -Runtime ${{ matrix.runtime }}
       - name: Package and extract deliverable
         run: |
-          Compress-Archive -Path publish/FullLengthPlayer-win-x64/* -DestinationPath publish/FullLengthPlayer-win-x64.zip
-          Expand-Archive publish/FullLengthPlayer-win-x64.zip -DestinationPath 'publish/launch test'
+          Compress-Archive -Path "publish/$env:PACKAGE/*" -DestinationPath "publish/$env:PACKAGE.zip"
+          Expand-Archive "publish/$env:PACKAGE.zip" -DestinationPath 'publish/launch test'
       - name: Verify packaged executable on Windows
-        run: ./scripts/smoke-window.ps1 -Executable './publish/launch test/FullLengthPlayer.exe'
+        run: ./scripts/smoke-window.ps1 -Runtime ${{ matrix.runtime }} -Executable './publish/launch test/FullLengthPlayer.exe'
       - name: Verify composition, playback and protected HLS
         run: ./scripts/smoke-playback.ps1 -Executable './publish/launch test/FullLengthPlayer.exe'
       - name: Probe live public YouTube extraction
+        if: matrix.runtime == 8
         run: ./scripts/probe-youtube.ps1 -Executable './publish/launch test/FullLengthPlayer.exe'
       - name: Upload verified application
         id: application
@@ -44,11 +54,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           retention-days: 7
-          name: FullLengthPlayer-win-x64
-          path: publish/FullLengthPlayer-win-x64.zip
+          name: ${{ matrix.runtime == 10 && 'FullLengthPlayer-net10-candidate-win-x64' || 'FullLengthPlayer-net8-win-x64' }}
+          path: publish/${{ env.PACKAGE }}.zip
           if-no-files-found: error
       - name: Publish numbered releases after verification
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/milestone-16')
+        if: matrix.runtime == 8 && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/milestone-16')
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/publish-release.ps1 -Commit '${{ github.sha }}'
@@ -65,7 +75,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           retention-days: 7
-          name: window-launch-evidence
+          name: window-launch-evidence-net${{ matrix.runtime }}
           path: |
             test-results/*.json
             test-results/*.png

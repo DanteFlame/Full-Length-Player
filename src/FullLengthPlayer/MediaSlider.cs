@@ -8,8 +8,11 @@ internal sealed class MediaSlider : Control
     private bool dragging;
     private readonly ToolTip tip = new() { ShowAlways = true, InitialDelay = 0, ReshowDelay = 0 };
     internal event EventHandler? ValueChanged;
+    [System.ComponentModel.DefaultValue(0)]
     public int Minimum { get => minimum; set { minimum = value; Value = this.value; Invalidate(); } }
+    [System.ComponentModel.DefaultValue(100)]
     public int Maximum { get => maximum; set { maximum = Math.Max(minimum, value); Value = this.value; Invalidate(); } }
+    [System.ComponentModel.DefaultValue(0)]
     public int Value { get => value; set { int next = Math.Clamp(value, minimum, maximum); if (this.value == next) return; this.value = next; Invalidate(); ValueChanged?.Invoke(this, EventArgs.Empty); } }
     internal bool WheelAdjust { get; set; }
     internal bool Primary { get; set; }
