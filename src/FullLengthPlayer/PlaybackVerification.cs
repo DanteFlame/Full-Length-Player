@@ -208,6 +208,7 @@ internal static class PlaybackVerification
         // A decoder pause mismatch while locked must not suspend correction forever.
         b.Set("pause", "no");
         await Until(() => a.Get("pause") == "yes" && b.Get("pause") == "yes" && Math.Abs(b.Number("time-pos") - a.Number("time-pos") - 4) < 0.12, "Native pause mismatch did not recover.");
+        Assert(form.Master.TransportNotice?.Contains("mismatch") == true, "Paused correction erased the mismatch warning.");
         // Hover wins for modified shortcuts; unmodified actions remain shared.
         form.HandleShortcut(Keys.Shift | Keys.D, pointerB);
         await Speed(1.75); // Shift must never make speed independent
@@ -270,6 +271,55 @@ internal static class PlaybackVerification
         File.Delete(preferencesFile);
 
         Assert(a.Number("volume") == 35 && b.Number("volume") == 70, "Speed shortcuts changed volumes.");
+        // Exercise terminal waits on the real local players without sleeping through a 15 s timeout.
+        await Until(() => a.Get("seeking") == "no" && b.Get("seeking") == "no", "Local seek still pending.");
+        a.Set("pause", "yes"); b.Set("pause", "yes");
+        long now = 0;
+        var transport = new MasterTransport(() => a, () => b, seekClock: () => now);
+        bool Paused() => a.Get("pause") == "yes" && b.Get("pause") == "yes";
+        foreach (bool expire in new[] { false, true })
+        {
+            transport.SetOffset(0, 12);
+            if (expire) { now += 16000; transport.Tick(); }
+            else transport.CancelSeek();
+            Assert(transport.SeekSuspended && Paused(), "Terminal seek did not suspend paused.");
+            await Until(() => a.Get("seeking") == "no" && b.Get("seeking") == "no"
+                && Math.Abs(a.Number("time-pos") - 12) < .1 && a.Number("time-pos") == b.Number("time-pos"),
+                "Exact-grid capture fixture did not settle.");
+            transport.CaptureAlignment();
+            Assert(transport.Locked && !transport.SeekSuspended && !transport.SeekingTogether && Paused(),
+                $"Exact relock left correction suspended (timeout={expire}).");
+        }
+        b.Command("seek", "13", "absolute+exact");
+        await Until(() =>
+        {
+            now += 100;
+            transport.Tick();
+            return transport.CorrectionCount > 0 && !transport.SeekingTogether
+                && Math.Abs(b.Number("time-pos") - a.Number("time-pos")) < .08;
+        }, "Relock failed to correct induced drift.");
+        Assert(Paused(), "Relock resumed playback.");
+
+        var replay = new CommentaryReplay(form.Reaction, form.Source, transport);
+        var oldMuteA = a.Get("mute")!; var oldMuteB = b.Get("mute")!;
+        a.Set("mute", "yes"); b.Set("mute", "no");
+        transport.SetSpeed(1.75);
+        var rate = a.Number("speed");
+        Assert(rate != 1 && b.Number("speed") == rate, "Expected non-default shared replay rate.");
+        replay.Trigger();
+        Assert(replay.Active && transport.ResumeAfterSeek && a.Number("speed") == 1 && a.Number("volume") == 100
+            && a.Get("mute") == "no" && b.Get("mute") == "yes", "Replay fixture did not engage.");
+        await Until(() => a.Get("seeking") == "no" && b.Get("seeking") == "no" && a.Number("time-pos") < 3,
+            "Replay fixture did not rewind.");
+        now += 16000;
+        transport.Tick(); replay.Tick();
+        Assert(transport.SeekSuspended && !replay.Active && Paused() && a.Number("speed") == rate && b.Number("speed") == rate
+            && a.Number("volume") == 35 && b.Number("volume") == 70 && a.Get("mute") == "yes" && b.Get("mute") == "no",
+            "Replay timeout did not restore the exact mix and rate while paused.");
+        a.Set("mute", oldMuteA); b.Set("mute", oldMuteB);
+        transport.SetSpeed(1.5);
+        transport.Unlock();
+
         await NetworkVerification.Run(form, media);
         await YouTubeVerification.Run(form, media);
         await BoundaryVerification.Run(form);

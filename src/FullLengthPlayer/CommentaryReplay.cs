@@ -29,7 +29,7 @@ internal sealed class CommentaryReplay(PlayerPane a, PlayerPane b, MasterTranspo
     internal void Tick()
     {
         if (saved is not { } state) return;
-        if (!master.Locked) { Cancel(); return; }
+        if (!master.Locked || master.SeekSuspended) { Cancel(); return; }
         if (master.SeekingTogether) return;
         if (a.Player is { } player && (master.TimelineTime >= state.ReturnTime || master.TimelineTime >= master.TimelineEnd - 0.05)) Cancel();
     }

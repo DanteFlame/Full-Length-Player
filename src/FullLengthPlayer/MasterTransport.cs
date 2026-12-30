@@ -3,7 +3,7 @@ using System.Globalization;
 namespace FullLengthPlayer;
 
 // Owns shared transport and the fixed B = A + offset alignment for the loaded pair.
-internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?> source, Func<MpvPlayer, bool>? buffering = null)
+internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?> source, Func<MpvPlayer, bool>? buffering = null, Func<long>? seekClock = null)
 {
     internal const double OffsetStep = 0.05;
     internal static double RoundOffset(double seconds)
@@ -14,9 +14,17 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     internal bool Locked { get; private set; }
     internal double Offset { get; private set; }
     internal double? Drift { get; private set; }
-    internal string SyncStatus { get; private set; } = "Unlocked — align videos, then lock";
+    private string status = "Unlocked — align videos, then lock";
+    private bool pausedForMismatch;
+    internal string SyncStatus
+    {
+        get => pausedForMismatch && !seeks.Suspended
+            ? "Play/pause mismatch — both paused; press play to continue" : status;
+        private set => status = value;
+    }
+    internal string? TransportNotice => pausedForMismatch || seeks.Waiting || seeks.Suspended ? SyncStatus : null;
     internal int CorrectionCount { get; private set; }
-    private readonly SeekCoordinator seeks = new(buffering: buffering);
+    private readonly SeekCoordinator seeks = new(seekClock, buffering);
     private bool Buffering(MpvPlayer p) => buffering?.Invoke(p) ?? p.Get("paused-for-cache") == "yes";
     internal int BufferHoldCount { get; private set; }
     internal bool SeekingTogether => seeks.Waiting;
@@ -49,7 +57,7 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     private void Settle() => nextCorrection = Environment.TickCount64 + 2000;
     internal void Unlock(string reason = "Unlocked — align videos, then lock")
     {
-        seeks.Cancel(); sourceHeld = reactionHeld = false; Locked = false; Drift = null; SyncStatus = reason;
+        seeks.Cancel(); pausedForMismatch = false; sourceHeld = reactionHeld = false; Locked = false; Drift = null; SyncStatus = reason;
     }
     internal void Reset() { Unlock(); Offset = 0; CorrectionCount = 0; BufferHoldCount = 0; nextCorrection = 0; }
     internal void CaptureAlignment()
@@ -61,6 +69,9 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
         double captured = p.BTime - p.ATime;
         double rounded = RoundOffset(captured);
         if (Math.Abs(captured - rounded) > 0.000001) { SetOffset(rounded); return; }
+        // Exact captures skip SeekLocked, so retire any cancelled/expired wait here too.
+        seeks.Cancel();
+        pausedForMismatch = sourceHeld = reactionHeld = false;
         Offset = rounded;
         Locked = true; Drift = 0; SyncStatus = "Locked"; Settle();
     }
@@ -139,7 +150,8 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
             // Manual controls unlock first. A mismatch while locked is a native
             // restart/EOF condition; stop both instead of silently skipping correction forever.
             p.A.Set("pause", "yes"); p.B.Set("pause", "yes");
-            SyncStatus = "Play/pause mismatch — both paused; press play to continue";
+            // Keep the reason visible through any paused drift correction.
+            pausedForMismatch = true;
         }
         SyncStatus = "Locked";
         if (Math.Abs(Drift.Value) > Tolerance)
@@ -155,6 +167,7 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     }
     private void SeekLocked(Position p, double reactionTime, int? timeoutMilliseconds = null)
     {
+        pausedForMismatch = false;
         double target = Math.Clamp(reactionTime, TimelineStart, Math.Max(p.ADuration, p.BDuration - Offset));
         double sourceTarget = target + Offset;
         sourceHeld = sourceTarget < 0 || sourceTarget >= p.BDuration;
@@ -175,6 +188,7 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     }
     internal void TogglePause()
     {
+        pausedForMismatch = false;
         if (seeks.Waiting) { seeks.TogglePause(); return; }
         if (seeks.Suspended) { seeks.Cancel(); SyncStatus = Locked ? "Locked" : "Unlocked"; }
         var p = Snapshot(); if (p == null) return;

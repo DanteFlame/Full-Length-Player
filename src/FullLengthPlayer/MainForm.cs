@@ -303,10 +303,10 @@ internal sealed partial class MainForm : Form, IMessageFilter
         }
         if (position == null) { masterStatus.Text = "Load both videos to use shared controls"; masterTimeline.Value = 0; return; }
         double elapsed = Master.TimelineTime - Master.TimelineStart, duration = Master.TimelineEnd - Master.TimelineStart;
-        Hud.UpdatePosition(elapsed, duration, Master.SeekingTogether || Master.SeekSuspended ? Master.SyncStatus : null);
+        Hud.UpdatePosition(elapsed, duration, Master.TransportNotice);
         if (!masterDragging) masterTimeline.Value = duration > 0 ? (int)Math.Clamp(elapsed / duration * 10000, 0, 10000) : 0;
         masterStatus.Text = $"Shared timeline: {TimeSpan.FromSeconds(Math.Max(0, elapsed)):hh\\:mm\\:ss} / {TimeSpan.FromSeconds(Math.Max(0, duration)):hh\\:mm\\:ss} • { (Master.Locked ? "Alignment locked" : "Alignment unlocked") }";
-        if (Master.SeekingTogether || Master.SeekSuspended) masterStatus.Text = Master.SyncStatus;
+        if (Master.TransportNotice is { } notice) masterStatus.Text = notice;
     }
     private void SelectPane(PlayerPane pane)
     {
