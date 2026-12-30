@@ -109,6 +109,36 @@ internal sealed partial class MainForm
         }
         ToggleFullscreen(); await Task.Delay(100);
         Check(Composition.Size == ClientSize && !inspector.Visible, "Fullscreen chrome remained visible");
+        var geometry = (Composition.CanvasBounds, Composition.SourceBounds, Composition.ReactionBounds);
+        Check(Hud.Visible && !hudFallback && Hud.MixA.Visible && Hud.MixB.Visible && !Hud.Obstructed(Composition),
+            "Fullscreen transport behind video");
+        using (var shot = new Bitmap(ClientSize.Width, ClientSize.Height))
+        {
+            using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(PointToScreen(Point.Empty), Point.Empty, shot.Size);
+            shot.Save(report + ".ui-fullscreen.png");
+        }
+        foreach (var size in new[] { new Size(1024, 768), new Size(1280, 720), new Size(640, 360) })
+        {
+            Hud.Arrange(size, false);
+            var shown = Hud.Controls.Cast<Control>().Where(c => c.Visible).ToArray();
+            foreach (var c in shown)
+            {
+                Check(Hud.ClientRectangle.Contains(c.Bounds), "HUD clipped at " + size + ": " + c.AccessibleName);
+                Check(!shown.Any(other => other != c && other.Bounds.IntersectsWith(c.Bounds)), "HUD overlap at " + size + ": " + c.AccessibleName);
+            }
+        }
+        ArrangeHud();
+        HideHud();
+        Check(!Hud.Visible && geometry == (Composition.CanvasBounds, Composition.SourceBounds, Composition.ReactionBounds),
+            "Auto-hide moved native video");
+        RevealFullscreen();
+        Composition.BringToFront();
+        checkHudAt = 0;
+        UpdateFullscreen(Environment.TickCount64, Cursor.Position, true);
+        Check(hudFallback && Hud.Top == Composition.Bottom && !Hud.Obstructed(Composition), "Covered HUD failed to reserve a strip");
+        HideHud();
+        Hud.BringToFront();
+        Check(Composition.Size == ClientSize, "Fallback did not restore canvas");
         ToggleFullscreen(); await Task.Delay(100);
         Check(!inspector.Visible, "Fullscreen forgot hidden setup panel");
         setupButton.Checked = true; ShowSetupPage(1);

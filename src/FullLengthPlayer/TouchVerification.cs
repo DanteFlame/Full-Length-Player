@@ -24,6 +24,17 @@ internal static class TouchVerification
         await Until(()=>Math.Abs(a.Number("time-pos")-12)<.1, "Setup seek failed.");
         form.ToggleFullscreen(); form.Activate(); await Task.Delay(200);
         Point At(double x,double y)=>form.PointToScreen(new Point((int)(form.ClientSize.Width*x),(int)(form.ClientSize.Height*y)));
+        Point Center(Control c) => c.PointToScreen(new Point(c.Width / 2, c.Height / 2));
+        Check(form.Hud.Visible && !form.Hud.Obstructed(form.Composition), "Video covered the HUD.");
+        await Click(Center(form.Hud.Play));
+        await Until(()=>a.Get("pause")=="no" && b.Get("pause")=="no", "HUD play failed.");
+        await Click(Center(form.Hud.Play));
+        await Until(()=>a.Get("pause")=="yes" && b.Get("pause")=="yes", "HUD pause failed.");
+        double paused = a.Number("time-pos");
+        await Click(Center(form.Hud.ForwardFive));
+        await Until(()=>Math.Abs(a.Number("time-pos")-paused-5)<.12, "HUD forward failed.");
+        await Click(Center(form.Hud.BackFive));
+        await Until(()=>Math.Abs(a.Number("time-pos")-paused)<.12 && a.Get("pause")=="yes", "HUD back changed play intent.");
         // Actual Windows mouse input above embedded libmpv A and B surfaces.
         await Click(At(.5,.1));
         await Until(()=>a.Get("pause")=="no" && b.Get("pause")=="no", "Centre tap over reaction failed.");

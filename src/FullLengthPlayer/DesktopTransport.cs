@@ -30,21 +30,8 @@ internal sealed partial class MainForm
         transportTips.SetToolTip(backFive, "Back five seconds · J");
         transportTips.SetToolTip(forwardFive, "Forward five seconds · L");
         transportTips.SetToolTip(cancelSeekButton, "Stop waiting and remain paused");
-        playButton.Paint += (_, e) =>
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float size = Math.Min(playButton.Width, playButton.Height);
-            using var circle = new SolidBrush(!playButton.Enabled ? PlayerTheme.Raised :
-                playButton.ClientRectangle.Contains(playButton.PointToClient(Cursor.Position)) ? Color.FromArgb(98, 232, 214) : PlayerTheme.Accent);
-            using var ink = new SolidBrush(playButton.Enabled ? PlayerTheme.Background : PlayerTheme.Muted);
-            g.FillEllipse(circle, 2, 2, size - 4, size - 4);
-            if (showingPause)
-            {
-                foreach (float x in new[] { .36f, .55f }) g.FillRectangle(ink, x * size, .33f * size, .09f * size, .34f * size);
-            }
-            else g.FillPolygon(ink, new PointF[] { new(.40f * size, .31f * size), new(.70f * size, .5f * size), new(.40f * size, .69f * size) });
-        };
+        playButton.Paint += (_, e) => PaintPlayButton(playButton, e);
+        Hud.Play.Paint += (_, e) => PaintPlayButton(Hud.Play, e);
         void BindVolume(PlayerPane pane, MediaSlider slider, Label label, string letter, Color accent)
         {
             slider.WheelAdjust = true;
@@ -65,7 +52,25 @@ internal sealed partial class MainForm
         }
         BindVolume(Reaction, mixA, levelA, "A", PlayerTheme.Accent);
         BindVolume(Source, mixB, levelB, "B", PlayerTheme.Orange);
+        BindVolume(Reaction, Hud.MixA, Hud.LevelA, "A", PlayerTheme.Accent);
+        BindVolume(Source, Hud.MixB, Hud.LevelB, "B", PlayerTheme.Orange);
         transportPanel.Resize += (_, _) => ArrangeDesktopTransport();
+    }
+
+    private void PaintPlayButton(Button button, PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float size = Math.Min(button.Width, button.Height);
+        using var circle = new SolidBrush(!button.Enabled ? PlayerTheme.Raised :
+            button.ClientRectangle.Contains(button.PointToClient(Cursor.Position)) ? Color.FromArgb(98, 232, 214) : PlayerTheme.Accent);
+        using var ink = new SolidBrush(button.Enabled ? PlayerTheme.Background : PlayerTheme.Muted);
+        g.FillEllipse(circle, 2, 2, size - 4, size - 4);
+        if (showingPause)
+        {
+            foreach (float x in new[] { .36f, .55f }) g.FillRectangle(ink, x * size, .33f * size, .09f * size, .34f * size);
+        }
+        else g.FillPolygon(ink, new PointF[] { new(.40f * size, .31f * size), new(.70f * size, .5f * size), new(.40f * size, .69f * size) });
     }
 
     private void StyleDesktopTransport()
@@ -94,6 +99,7 @@ internal sealed partial class MainForm
                 ? (playing ? "Pause after seek" : "Play when ready") : (playing ? "Pause" : "Play");
             transportTips.SetToolTip(playButton, playButton.AccessibleName + " · K or Space");
             playButton.Invalidate();
+            Hud.Play.Invalidate();
         }
         backFive.Enabled = playButton.Enabled = forwardFive.Enabled = masterBar.Enabled;
         lockState.ForeColor = Master.Locked || Master.Solo ? PlayerTheme.Accent : PlayerTheme.Muted;

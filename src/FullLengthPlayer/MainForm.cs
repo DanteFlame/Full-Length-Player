@@ -38,21 +38,58 @@ internal sealed partial class MainForm : Form, IMessageFilter
         double[] options = { 16.0 / 9, 4.0 / 3, 16.0 / 10 };
         return Enumerable.Range(0, 3).MinBy(i => Math.Abs(Math.Log(options[i] / aspect)));
     }
+    private bool hudFallback;
+    private long checkHudAt;
+
+    internal void ArrangeHud()
+    {
+        if (!Fullscreen) return;
+        Hud.Arrange(ClientSize, hudFallback);
+        if (hudFallback && Hud.Visible)
+        {
+            // Reserve a strip only if a native video window has covered our controls.
+            Composition.Dock = DockStyle.None;
+            Composition.SetBounds(0, 0, ClientSize.Width, Math.Max(1, Hud.Top));
+        }
+    }
+
+    private void HideHud()
+    {
+        if (!Hud.Visible) return;
+        Hud.Visible = false;
+        if (hudFallback) Composition.Dock = DockStyle.Fill;
+    }
+
     internal void RevealFullscreen()
     {
         fullscreenActivity = Environment.TickCount64;
-        if (Fullscreen) { Hud.Visible = true; Hud.BringToFront(); }
+        if (Fullscreen && !Hud.Visible)
+        {
+            Hud.Visible = true;
+            ArrangeHud();
+            Hud.BringToFront();
+            checkHudAt = fullscreenActivity + 150;
+        }
         if (cursorHidden) { Cursor.Show(); cursorHidden = false; }
     }
     internal void UpdateFullscreen(long now, Point pointer, bool focused)
     {
         AdvanceSpeedHold(now, pointer, focused);
         SpeedToast.Advance(now, Fullscreen && focused);
-        if (!Fullscreen || !focused) { pressPoint = null; gestures.Reset(); Hud.Visible = false; if (cursorHidden) { Cursor.Show(); cursorHidden = false; } return; }
-        if (pointer != lastPointer) { lastPointer = pointer; RevealFullscreen(); }
-        if (Hud.Dragging) RevealFullscreen();
+        if (!Fullscreen || !focused) { pressPoint = null; gestures.Reset(); HideHud(); if (cursorHidden) { Cursor.Show(); cursorHidden = false; } return; }
+        if (pointer != lastPointer) { lastPointer = pointer; if (!pressPoint.HasValue) RevealFullscreen(); }
+        if (Hud.Visible && (Hud.Busy || pressPoint.HasValue)) RevealFullscreen();
         bool visible = now - fullscreenActivity < 2500;
-        Hud.Visible = visible;
+        if (!visible) HideHud();
+        else if (Hud.Visible && !hudFallback && now >= checkHudAt)
+        {
+            checkHudAt = now + 750;
+            if (Hud.Obstructed(Composition))
+            {
+                hudFallback = true;
+                ArrangeHud();
+            }
+        }
         if (!visible && !cursorHidden && Bounds.Contains(pointer)) { Cursor.Hide(); cursorHidden = true; }
     }
     private readonly FlowLayoutPanel syncBar = new() { Dock = DockStyle.Top, Height = 36, AutoScroll = true, WrapContents = false, BackColor = SystemColors.Control };
@@ -123,7 +160,12 @@ internal sealed partial class MainForm : Form, IMessageFilter
         SpeedAction("1× ↔ (A)", () => SharedSpeed.Toggle("normal", 1));
         SpeedAction("Favorite ↔ (G)", () => SharedSpeed.Toggle("favorite", Preferences.Favorite));
         SpeedAction("Favorite settings", EditFavorite);
-        replayButton.Click += (_, _) => { try { TriggerCommentaryReplay(); } catch (Exception e) { MessageBox.Show(this, e.Message, "Commentary replay"); } };
+        void OnReplay(object? sender, EventArgs args)
+        {
+            try { TriggerCommentaryReplay(); UpdateMaster(); }
+            catch (Exception e) { MessageBox.Show(this, e.Message, "Commentary replay"); }
+        }
+        replayButton.Click += OnReplay;
         cancelSeekButton.Click += (_, _) => RunMaster(Master.CancelSeek);
         Hud.CancelWaitRequested += () => RunMaster(Master.CancelSeek);
         masterTimeline.MouseDown += (_, _) => masterDragging = true;
@@ -150,7 +192,13 @@ internal sealed partial class MainForm : Form, IMessageFilter
         Hud.Seek += fraction => RunMaster(() => Master.SeekReaction(Master.TimelineStart + (Master.TimelineEnd - Master.TimelineStart) * fraction));
         Hud.Activity += RevealFullscreen;
         Hud.ExitRequested += ToggleFullscreen;
-        Resize += (_, _) => Hud.Bounds = new Rectangle(0, Math.Max(0, ClientSize.Height - Hud.Height), ClientSize.Width, Hud.Height);
+        Hud.Play.Click += (_, _) => RunMaster(Master.TogglePause);
+        Hud.BackFive.Click += (_, _) => RunMaster(() => Master.Jump(-5));
+        Hud.ForwardFive.Click += (_, _) => RunMaster(() => Master.Jump(5));
+        Hud.Rate.Click += (_, _) => RunMaster(() => SharedSpeed.Toggle("normal", 1));
+        Hud.Replay.Click += OnReplay;
+        Resize += (_, _) => ArrangeHud();
+        DpiChanged += (_, _) => ArrangeHud();
         UpdateMaster();
         Reaction.Surface.MouseDown += (_, _) => ActiveControl = null;
         Source.Surface.MouseDown += (_, _) => ActiveControl = null;
@@ -247,10 +295,12 @@ internal sealed partial class MainForm : Form, IMessageFilter
             windowBounds = Bounds; // Restore first so maximized pixels never replace the normal window rectangle.
             FormBorderStyle = FormBorderStyle.None;
             Bounds = display;
+            hudFallback = false;
             Fullscreen = true;
         }
         else
         {
+            HideHud();
             Fullscreen = false;
             FormBorderStyle = FormBorderStyle.Sizable;
             Bounds = windowBounds; WindowState = previousState;
@@ -260,7 +310,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         Composition.ShowHandles = !Fullscreen;
         ActiveControl = null;
         ResumeLayout(true); Composition.Arrange();
-        if (Fullscreen) { lastPointer = Cursor.Position; RevealFullscreen(); } else { Hud.Visible = false; if (cursorHidden) { Cursor.Show(); cursorHidden = false; } }
+        if (Fullscreen) { lastPointer = Cursor.Position; RevealFullscreen(); } else { HideHud(); if (cursorHidden) { Cursor.Show(); cursorHidden = false; } }
     }
     private void RunMaster(Action action)
     {
@@ -275,7 +325,6 @@ internal sealed partial class MainForm : Form, IMessageFilter
     {
         bool playing = Master.SeekingTogether ? Master.ResumeAfterSeek :
             Reaction.Player?.Get("pause") == "no" || (!Master.Solo && Source.Player?.Get("pause") == "no");
-        Hud.CancelWaitButton.Visible = Master.SeekingTogether;
         (double Start, double End)? band = null;
         if (Master.Locked && Master.Snapshot() is { } overlap)
         {
@@ -303,6 +352,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
 
         }
         UpdateDesktopTransport(playing, ready);
+        Hud.UpdateState(ready, Master.Solo, Master.SeekingTogether, lockState.Text, aSpeed, playButton.AccessibleName, Replay.Active);
         if (!ready) { masterTimeline.Value = 0; return; }
         double elapsed = Master.TimelineTime - Master.TimelineStart, duration = Master.TimelineEnd - Master.TimelineStart;
         Hud.UpdatePosition(elapsed, duration, Master.TransportNotice);
@@ -351,7 +401,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         if (key == Keys.H && !shift) { TriggerCommentaryReplay(); return true; }
         if (key is Keys.A or Keys.S or Keys.D or Keys.G or Keys.J or Keys.L or Keys.K or Keys.Space or Keys.Left or Keys.Right or Keys.Oemcomma or Keys.OemPeriod)
             Replay.Cancel();
-        if (key is Keys.J or Keys.L or Keys.K or Keys.Space or Keys.Left or Keys.Right) RevealFullscreen();
+        if (key is Keys.J or Keys.L or Keys.K or Keys.Space or Keys.Left or Keys.Right or Keys.A or Keys.S or Keys.D or Keys.G or Keys.Oemcomma or Keys.OemPeriod or Keys.Tab) RevealFullscreen();
         var target = HoverTarget(cursor);
         var speeds = SharedSpeed;
         switch (key)
@@ -390,6 +440,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
     public bool PreFilterMessage(ref Message message)
     {
         if (Enabled && Form.ActiveForm == this && Fullscreen && Control.ModifierKeys == Keys.None
+            && !Hud.Busy
             && message.Msg is 0x0201 or 0x0202 or 0x0203)
         {
             long coordinates = message.LParam.ToInt64();

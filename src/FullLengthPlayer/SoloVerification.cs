@@ -73,6 +73,8 @@ internal sealed partial class MainForm
         Check(Reaction.Volume == 50 && a.Number("speed") == 1.25, "natural replay restoration");
         Key(Keys.Space);
         Key(Keys.F11);
+        Check(Hud.Visible && !Hud.MixB.Visible && Hud.Play.Enabled && Hud.Timeline.SharedRange == null,
+            "solo HUD exposed B or lost playback");
         Point PointAt(int tenth) => PointToScreen(new Point(ClientSize.Width * tenth / 10, ClientSize.Height / 3));
         long now = Environment.TickCount64;
         FullscreenPointer(0x0201, PointAt(1), now);

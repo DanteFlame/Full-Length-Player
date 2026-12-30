@@ -76,7 +76,7 @@ internal sealed partial class MainForm
     private bool IsGesturePoint(Point screen)
     {
         return Fullscreen && !restoringSession && Composition.RectangleToScreen(Composition.ClientRectangle).Contains(screen)
-            && !(Hud.Visible && Hud.RectangleToScreen(Hud.ClientRectangle).Contains(screen));
+            && !Hud.Covers(screen);
     }
     internal bool FullscreenPointer(int message, Point screen, long now)
     {
