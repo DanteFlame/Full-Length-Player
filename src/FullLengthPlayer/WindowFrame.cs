@@ -127,7 +127,17 @@ internal sealed partial class MainForm
             Add(maximizeWindow, "Maximize", "\uE922", () => WindowState == FormWindowState.Maximized ? RestoreCommand : MaximizeCommand);
             Add(closeWindow, "Close", "\uE8BB", () => CloseCommand);
         }
-        Resize += (_, _) => LayoutHeader();
+        Resize += (_, _) =>
+        {
+            // On pre-22000 Windows, WinForms 8 caches the normal client height
+            // and adds a standard caption on restore. Supply the outer height
+            // while Windows owns the size, so Form defers it as window pixels.
+            if (integratedFrame && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+                && FormBorderStyle == FormBorderStyle.Sizable && WindowState != FormWindowState.Normal
+                && RestoreBounds.Height > 0)
+                base.SetBoundsCore(Left, Top, Width, RestoreBounds.Height, BoundsSpecified.Height);
+            LayoutHeader();
+        };
         DpiChanged += (_, _) => LayoutHeader();
         LayoutHeader();
     }

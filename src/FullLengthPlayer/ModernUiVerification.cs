@@ -31,6 +31,13 @@ internal sealed partial class MainForm
                 && Hit(button.PointToScreen(new Point(button.Width / 2, button.Height / 2))) == 1, "Caption control inaccessible");
         Check(PointToScreen(Point.Empty).Y == Top, "Separate Windows title still present");
         var normal = Bounds;
+        void CheckRestored(string step) =>
+            Check(WindowState == FormWindowState.Normal && Bounds == normal,
+                $"{step}: expected {normal}, actual {Bounds}, state {WindowState}, DPI {DeviceDpi}");
+        maximizeWindow.PerformClick(); await Task.Delay(150);
+        Check(WindowState == FormWindowState.Maximized, "Maximize command");
+        maximizeWindow.PerformClick(); await Task.Delay(150);
+        CheckRestored("Direct restore");
         FrameMessage(Handle, 0xA3, (IntPtr)2, Pack(caption)); // WM_NCLBUTTONDBLCLK, HTCAPTION
         await Task.Delay(180);
         Check(WindowState == FormWindowState.Maximized && maximizeWindow.AccessibleName == "Restore", "Double-click maximize");
@@ -47,12 +54,12 @@ internal sealed partial class MainForm
         ToggleFullscreen(); await Task.Delay(150);
         Check(WindowState == FormWindowState.Maximized && appHeader.Visible, "Lost maximized state");
         maximizeWindow.PerformClick(); await Task.Delay(150);
-        Check(WindowState == FormWindowState.Normal && Bounds == normal, "Lost normal restore bounds");
+        CheckRestored("Restore after fullscreen");
         minimizeWindow.PerformClick(); await Task.Delay(150);
         Check(WindowState == FormWindowState.Minimized, "Minimize command");
         FrameMessage(Handle, SysCommand, (IntPtr)RestoreCommand, IntPtr.Zero);
         await Task.Delay(150);
-        Check(WindowState == FormWindowState.Normal && Bounds == normal, "Taskbar-style restore");
+        CheckRestored("Taskbar-style restore");
         Activate();
     }
 
