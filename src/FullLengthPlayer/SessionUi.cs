@@ -27,16 +27,11 @@ internal sealed partial class MainForm
         {
             try
             {
-                if (Master.Solo)
-                {
-                    MessageBox.Show(this, "Show Source B to save a paired session.", "Save session");
-                    return;
-                }
                 var session = CaptureSession();
                 using var dialog = new SaveFileDialog { Filter = "Full-Length Player session|*.flpsession", DefaultExt = "flpsession", AddExtension = true, FileName = "Viewing session.flpsession" };
                 if (dialog.ShowDialog(this) == DialogResult.OK) SessionStore.Save(dialog.FileName, session);
             }
-            catch { MessageBox.Show(this, "Load both videos and let any seek finish before saving. Check that the destination is writable.", "Save session"); }
+            catch { MessageBox.Show(this, "Load the active media and let any seek finish before saving. Check that the destination is writable.", "Save session"); }
         };
         open.Click += async (_, _) =>
         {
@@ -83,16 +78,20 @@ internal sealed partial class MainForm
         // ReactionBottom field remains readable for backwards-compatible files.
         if (restoreCanvas) canvasChoice!.SelectedIndex = saved.Canvas;
         Reaction.SetVolume(saved.VolumeA); Source.SetVolume(saved.VolumeB);
-        Reaction.Player!.Set("mute", saved.MuteA); Source.Player!.Set("mute", saved.MuteB);
+        Reaction.Player!.Set("mute", saved.MuteA); Source.Player!.Set("mute", Master.Solo ? "yes" : saved.MuteB);
         string speed = saved.Speed.ToString(CultureInfo.InvariantCulture);
         Reaction.Player.Set("speed", speed); Source.Player.Set("speed", speed); SharedSpeed.Reset();
         Composition.Arrange();
     }
+    private bool CanCaptureSession => !restoringSession && !Master.SeekingTogether && Master.Ready
+        && (!Master.Solo || Reaction.Player?.Get("seeking") == "no");
     internal SavedSession CaptureSession()
     {
         Replay.Cancel();
-        if (restoringSession || Master.SeekingTogether || Master.Snapshot() == null) throw new InvalidOperationException("Load both videos and wait for seeking to finish.");
-        return new(1, Reaction.CaptureMedia(), Source.CaptureMedia(), CaptureSettings(), Master.Locked, Master.Offset, Master.TimelineTime);
+        if (!CanCaptureSession) throw new InvalidOperationException("Load the active media and wait for seeking to finish.");
+        var source = deferredSource ?? (Source.HasMedia ? Source.CaptureMedia() : null);
+        return new SavedSession(Master.Solo ? 2 : 1, Reaction.CaptureMedia(), source, CaptureSettings(),
+            Master.Solo ? restoreLock && source != null : Master.Locked, Master.Offset, Master.TimelineTime) { Solo = Master.Solo };
     }
     private void SaveOnExit()
     {
@@ -100,23 +99,28 @@ internal sealed partial class MainForm
         try
         {
             Replay.Cancel(); SessionStore.SaveSettings(CaptureSettings());
-            if (!failedRestore && !Master.SeekingTogether && Master.Snapshot() != null)
+            if (!failedRestore && CanCaptureSession)
                 SessionStore.Save(SessionStore.LastPath, CaptureSession());
         }
         catch { MessageBox.Show("The viewing settings or last session could not be saved. Check that your Windows profile is writable.", "Full-Length Player"); }
     }
-    internal async Task RestoreSession(SavedSession session)
+    internal async Task RestoreSession(SavedSession session, bool sourceOnly = false)
     {
         if (restoringSession) throw new InvalidOperationException("A session is already loading.");
-        SessionStore.Validate(session.A); SessionStore.Validate(session.B); SessionStore.Validate(session.Settings);
-        foreach (var media in new[] { session.A, session.B })
+        SessionStore.Validate(session);
+        static void CheckLocal(SavedMedia media)
+        {
             if (media.Kind == "local" && !File.Exists(media.Location)) throw new FileNotFoundException("A saved media file is missing.");
+        }
+        if (!sourceOnly) CheckLocal(session.A);
+        if (!session.Solo) CheckLocal(session.B!);
+        CancelSpeedHold(false);
         SetSourceVisible(true, realign: false);
         restoringSession = true; Enabled = false; UseWaitCursor = true;
         bool oldStartA = Reaction.StartPaused, oldStartB = Source.StartPaused;
-        Replay.Cancel(); Master.Unlock(); Reaction.StartPaused = Source.StartPaused = true;
+        Replay.Cancel(); Master.Reset(session.Offset); Reaction.StartPaused = Source.StartPaused = true;
         var a = Reaction.Player!; var b = Source.Player!;
-        int restoreTimeout = session.A.Kind == "local" && session.B.Kind == "local" ? 45000 : 120000;
+        int restoreTimeout = (sourceOnly || session.A.Kind == "local") && (session.Solo || session.B!.Kind == "local") ? 45000 : 120000;
         a.Set("pause", "yes"); b.Set("pause", "yes");
         async Task Until(Func<bool> ready)
         {
@@ -149,17 +153,50 @@ internal sealed partial class MainForm
             // Drain earlier file-loaded events before recording a generation for this replacement.
             Reaction.UpdatePlayback(); Source.UpdatePlayback();
             int generationA = a.FilesLoaded, generationB = b.FilesLoaded;
-            RestoreStatus = "opening reaction";
-            await Load(Reaction, session.A);
-            RestoreStatus = "opening source";
-            await Load(Source, session.B);
+            deferredSource = null;
+            if (!sourceOnly)
+            {
+                RestoreStatus = "opening reaction";
+                await Load(Reaction, session.A);
+            }
+            if (session.Solo)
+            {
+                Source.ClearMedia();
+                SetSourceVisible(false);
+            }
+            else
+            {
+                RestoreStatus = "opening source";
+                await Load(Source, session.B!);
+            }
             RestoreStatus = "waiting for media to load";
-            await Until(() => a.FilesLoaded > generationA && b.FilesLoaded > generationB && Master.Snapshot() != null && a.Get("seeking") != "yes" && b.Get("seeking") != "yes");
+            await Until(() => (sourceOnly || a.FilesLoaded > generationA) && (session.Solo || b.FilesLoaded > generationB)
+                && Master.Ready && a.Get("seeking") != "yes" && (session.Solo || b.Get("seeking") != "yes"));
             a.Set("pause", "yes"); b.Set("pause", "yes");
             ApplySettings(session.Settings, true);
-            Track(a, "aid", "audio", session.A.Audio); Track(b, "aid", "audio", session.B.Audio);
-            Track(a, "sid", "sub", session.A.Subtitles); Track(b, "sid", "sub", session.B.Subtitles);
-            if (session.Locked)
+            if (!sourceOnly)
+            {
+                Track(a, "aid", "audio", session.A.Audio);
+                Track(a, "sid", "sub", session.A.Subtitles);
+            }
+            if (!session.Solo)
+            {
+                Track(b, "aid", "audio", session.B!.Audio);
+                Track(b, "sid", "sub", session.B!.Subtitles);
+            }
+            if (session.Solo)
+            {
+                sourceMute = session.Settings.MuteB;
+                b.Set("mute", "yes");
+                deferredSource = session.B;
+                restoreLock = session.Locked;
+                RestoreStatus = "seeking reaction";
+                double target = Math.Clamp(session.A.Position, 0, a.Number("duration"));
+                Master.SeekReaction(target);
+                await Task.Delay(100);
+                await Until(() => a.Get("seeking") == "no" && Math.Abs(a.Number("time-pos") - target) <= .2);
+            }
+            else if (session.Locked)
             {
                 RestoreStatus = "seeking to saved alignment";
                 Master.SetOffset(session.Offset, session.Clock, restoreTimeout);
@@ -172,12 +209,12 @@ internal sealed partial class MainForm
             else
             {
                 RestoreStatus = "seeking to saved independent positions";
-                a.Command("seek", Math.Clamp(session.A.Position, 0, a.Number("duration")).ToString(CultureInfo.InvariantCulture), "absolute+exact");
-                b.Command("seek", Math.Clamp(session.B.Position, 0, b.Number("duration")).ToString(CultureInfo.InvariantCulture), "absolute+exact");
+                if (!sourceOnly) a.Command("seek", Math.Clamp(session.A.Position, 0, a.Number("duration")).ToString(CultureInfo.InvariantCulture), "absolute+exact");
+                b.Command("seek", Math.Clamp(session.B!.Position, 0, b.Number("duration")).ToString(CultureInfo.InvariantCulture), "absolute+exact");
                 await Task.Delay(100);
                 await Until(() => a.Get("seeking") != "yes" && b.Get("seeking") != "yes"
                     && Math.Abs(a.Number("time-pos") - Math.Clamp(session.A.Position, 0, a.Number("duration"))) <= .2
-                    && Math.Abs(b.Number("time-pos") - Math.Clamp(session.B.Position, 0, b.Number("duration"))) <= .2);
+                    && Math.Abs(b.Number("time-pos") - Math.Clamp(session.B!.Position, 0, b.Number("duration"))) <= .2);
             }
             a.Set("pause", "yes"); b.Set("pause", "yes"); failedRestore = false;
             RestoreStatus = "Completed (paused)";
@@ -185,7 +222,18 @@ internal sealed partial class MainForm
         catch
         {
             failedRestore = true;
-            if (!IsDisposed) { Master.Unlock(); a.Set("pause", "yes"); b.Set("pause", "yes"); }
+            if (!IsDisposed)
+            {
+                Master.Unlock(); a.Set("pause", "yes"); b.Set("pause", "yes");
+                if (sourceOnly)
+                {
+                    Source.ClearMedia();
+                    SetSourceVisible(false);
+                    deferredSource = session.B;
+                    restoreLock = session.Locked;
+                    sourceMute = session.Settings.MuteB;
+                }
+            }
             throw;
         }
         finally

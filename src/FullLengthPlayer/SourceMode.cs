@@ -8,6 +8,23 @@ internal sealed partial class MainForm
     private string sourceMute = "no";
     private bool restoreLock;
 
+    // Solo restores keep B as protected session data until the user requests it.
+    private SavedMedia? deferredSource;
+    internal async Task ToggleSource()
+    {
+        if (restoringSession) return;
+        if (!Master.Solo || deferredSource == null)
+        {
+            SetSourceVisible(!showSource.Checked);
+            return;
+        }
+        CancelSpeedHold(false);
+        Replay.Cancel();
+        Reaction.Player!.Set("pause", "yes");
+        var saved = CaptureSession();
+        await RestoreSession(saved with { Solo = false, Version = 1 }, sourceOnly: true);
+    }
+
     internal void SetSourceVisible(bool visible, bool realign = true)
     {
         if (showSource.Checked == visible) return;

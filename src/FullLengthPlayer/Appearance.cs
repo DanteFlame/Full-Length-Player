@@ -83,9 +83,10 @@ internal sealed partial class MainForm
     {
         if (restoringSession) return;
         Replay.Cancel();
-        // Keep the old complete pairing available through Resume after clearing the canvas.
-        if (!verificationMode && !failedRestore && Master.Snapshot() != null && !Master.SeekingTogether)
+        // Preserve the current session before clearing the canvas.
+        if (!verificationMode && !failedRestore && CanCaptureSession)
             SessionStore.Save(SessionStore.LastPath, CaptureSession());
+        deferredSource = null;
         SetSourceVisible(true, realign: false);
         Reaction.ClearMedia(); Source.ClearMedia(); Master.Reset(); SharedSpeed.Reset();
         RestoreStatus = "Not started (new session)";

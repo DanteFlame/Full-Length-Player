@@ -114,7 +114,7 @@ internal sealed class NetworkVerification : IDisposable
 
     // No simulated cache properties. The application's normal timer and MPV
     // decide when to hold, realign and resume the actual HLS/local pair.
-    private async Task<object> VerifyPacedHls(MainForm form, string media)
+    private async Task<object> VerifyPacedHls(MainForm form, string media, bool switchToSolo = false)
     {
         var a = form.Reaction.Player!; var b = form.Source.Player!;
         var master = form.Master;
@@ -151,6 +151,25 @@ internal sealed class NetworkVerification : IDisposable
             if (!Paused() || !master.SeekingTogether || Math.Abs(a.Number("time-pos") - heldA) > .12
                 || Math.Abs(b.Number("time-pos") - heldB) > .12)
                 throw new Exception("Paced HLS: playback advanced before segment release.");
+            if (switchToSolo)
+            {
+                var mix = form.CaptureSettings();
+                await form.ToggleSource();
+                if (!master.Solo || master.SeekingTogether || master.ResumeAfterSeek || !Paused() || b.Get("mute") != "yes")
+                    throw new Exception("Paced HLS: solo switch retained buffer resume intent.");
+                releaseSegment.TrySetResult();
+                await WaitFor(() => a.Get("paused-for-cache") != "yes", "solo refill");
+                await Task.Delay(400);
+                if (!Paused() || Math.Abs(a.Number("time-pos") - heldA) > .12 || Math.Abs(b.Number("time-pos") - heldB) > .12)
+                    throw new Exception("Paced HLS: release resumed detached players.");
+                await form.ToggleSource();
+                await WaitFor(() => master.Locked && !master.SeekingTogether && Paused() && Drift() < .15, "paused rejoin after hold");
+                if (master.SeekSuspended || master.Offset != 3 || b.Get("mute") != mix.MuteB || a.Get("mute") != mix.MuteA
+                    || form.Reaction.Volume != mix.VolumeA || form.Source.Volume != mix.VolumeB
+                    || a.Number("speed") != mix.Speed || b.Number("speed") != mix.Speed)
+                    throw new Exception("Paced HLS: detached pair lost alignment or mix.");
+                return new { switchedWhileHeld = true, pausedRejoin = true };
+            }
             releaseSegment.TrySetResult();
             await WaitFor(() => !master.SeekingTogether && Playing() && a.Number("time-pos") > heldA + .3
                 && b.Number("time-pos") > heldB + .1, "resume after delivery");
@@ -222,11 +241,13 @@ internal sealed class NetworkVerification : IDisposable
         await Until(() => a.Number("time-pos") > 0.5 && a.Get("path") == server.BaseUrl + "/plain/video.mkv", "Plain network replacement failed.");
         Assert(server.Rejected == rejected, "Old headers leaked into the next source.");
         var pacedHls = await server.VerifyPacedHls(form, media);
+        using var secondPass = new NetworkVerification(Path.GetDirectoryName(media)!);
+        var soloDuringHold = await secondPass.VerifyPacedHls(form, media, switchToSolo: true);
         form.Reaction.LoadNetwork(NetworkSource.Parse(server.BaseUrl + "/deny?secret=do-not-display", "", ""));
         await Until(() => form.Reaction.PlaybackError != null, "Forbidden response must surface a recoverable error.");
         Assert(!form.Reaction.PlaybackError!.Contains("secret"), "Error exposed a URL query.");
         form.Reaction.LoadVideo(media); form.Source.LoadVideo(Path.Combine(Path.GetDirectoryName(media)!, "source video.mkv"));
         await Until(() => a.Number("time-pos") > 0.5 && b.Number("time-pos") > 0.5 && form.Reaction.PlaybackError == null, "Local recovery after HTTP failure failed.");
-        return pacedHls;
+        return new { normalRecovery = pacedHls, soloDuringHold };
     }
 }

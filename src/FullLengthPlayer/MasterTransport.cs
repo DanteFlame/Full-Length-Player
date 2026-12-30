@@ -75,7 +75,7 @@ internal sealed class MasterTransport(Func<MpvPlayer?> reaction, Func<MpvPlayer?
     {
         seeks.Cancel(); pausedForMismatch = false; sourceHeld = reactionHeld = false; Locked = false; Drift = null; SyncStatus = reason;
     }
-    internal void Reset() { Unlock(); Offset = 0; CorrectionCount = 0; BufferHoldCount = 0; lastCompletedBufferHold = null; nextCorrection = 0; }
+    internal void Reset(double offset = 0) { Unlock(); Offset = RoundOffset(offset); CorrectionCount = 0; BufferHoldCount = 0; lastCompletedBufferHold = null; nextCorrection = 0; }
     internal void CaptureAlignment()
     {
         var p = Snapshot() ?? throw new InvalidOperationException("Load both videos first.");

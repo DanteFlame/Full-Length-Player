@@ -22,6 +22,7 @@ internal static class SessionVerification
         settings.Numbers["Crop top %"] = 12; settings.Numbers["Pan X %"] = -8;
         form.ApplySettings(settings, true);
         var saved = form.CaptureSession();
+        var second = saved.B ?? throw new Exception("Expected paired source.");
         string directory = Path.Combine(Path.GetTempPath(), "Full Length Session Test " + Guid.NewGuid());
         string path = Path.Combine(directory, "pair.flpsession");
         try
@@ -45,7 +46,37 @@ internal static class SessionVerification
             Check(form.Master.Locked && form.Master.Offset == -3.25, "Lock was lost.");
             Check(a.Number("speed") == 1.75 && b.Number("speed") == 1.75 && form.Reaction.Volume == 45 && form.Source.Volume == 85, "Speed/volumes not restored.");
             Check(form.Composition.TopAnchor && Math.Abs(form.Composition.CropTop - .12) < .001 && Math.Abs(form.Composition.CanvasAspect - 1.6) < .001, "Layout not restored.");
-            Check(a.Get("aid") == saved.A.Audio && b.Get("sid") == saved.B.Subtitles, "Selected tracks not restored.");
+            Check(a.Get("aid") == saved.A.Audio && b.Get("sid") == second.Subtitles, "Selected tracks not restored.");
+            Check(!read.Solo && read.Version == 1, "Legacy paired file changed mode.");
+            await form.ToggleSource();
+            form.Master.SeekReaction(18);
+            await Until(() => a.Get("seeking") == "no" && Math.Abs(a.Number("time-pos") - 18) < .1);
+            SessionStore.Save(path, form.CaptureSession());
+            var solo = SessionStore.Read(path);
+            Check(solo.Solo && solo.Locked && solo.Offset == -3.25 && solo.B?.Location == second.Location
+                && solo.B!.Audio == second.Audio && solo.B!.Subtitles == second.Subtitles
+                && solo.Settings.MuteB == saved.Settings.MuteB, "Solo save lost retained source or mix.");
+            var absent = solo with { B = second with { Location = Path.Combine(directory, "offline.mkv") } };
+            await form.RestoreSession(absent);
+            Check(form.Master.Solo && !form.Source.HasMedia && form.CaptureSession().B?.Location == absent.B!.Location,
+                "Offline optional source blocked solo restore or vanished.");
+            try { await form.ToggleSource(); throw new Exception("Offline source unexpectedly opened."); }
+            catch (FileNotFoundException) { }
+            Check(form.Master.Solo && a.Get("pause") == "yes" && Math.Abs(form.Master.TimelineTime - 18) < .2,
+                "Failed source activation disrupted A.");
+            await form.RestoreSession(solo);
+            Check(form.Master.Solo && !form.Master.Locked && form.Master.Offset == -3.25
+                && a.Get("pause") == "yes" && b.Get("pause") == "yes" && b.Get("mute") == "yes"
+                && Math.Abs(form.Master.TimelineTime - 18) < .2 && form.CaptureSession().B?.Location == second.Location,
+                "Solo restore changed playback intent or retained configuration.");
+            var generation = a.FilesLoaded;
+            await form.ToggleSource();
+            Check(a.FilesLoaded == generation && form.Master.Locked && form.Master.Offset == -3.25
+                && Math.Abs(b.Number("time-pos") - 14.75) < .2 && a.Get("pause") == "yes" && b.Get("pause") == "yes"
+                && a.Number("speed") == 1.75 && b.Number("speed") == 1.75 && form.Reaction.Volume == 45
+                && form.Source.Volume == 85 && b.Get("mute") == saved.Settings.MuteB && b.Get("aid") == second.Audio
+                && form.Composition.TopAnchor && Math.Abs(form.Composition.CropTop - .12) < .001, "Deferred B rejoin failed.");
+            await form.RestoreSession(saved);
             var missing = saved with { A = saved.A with { Location = Path.Combine(directory, "missing.mkv") } };
             try { await form.RestoreSession(missing); throw new Exception("Missing file was accepted."); } catch (FileNotFoundException) { }
             Check(form.Master.Locked && Math.Abs(a.Number("time-pos") - 15) < .1, "Missing file changed current playback.");
@@ -55,19 +86,19 @@ internal static class SessionVerification
             await form.RestoreSession(saved with { Offset = 3, Clock = -2 });
             Check(Math.Abs(form.Master.TimelineTime + 2) < .15 && a.Get("pause") == "yes", "Source-only preamble not restored.");
             await form.RestoreSession(saved with { Locked = false });
-            Check(!form.Master.Locked && Math.Abs(a.Number("time-pos") - saved.A.Position) < .1 && Math.Abs(b.Number("time-pos") - saved.B.Position) < .1, "Independent positions not restored.");
+            Check(!form.Master.Locked && Math.Abs(a.Number("time-pos") - saved.A.Position) < .1 && Math.Abs(b.Number("time-pos") - second.Position) < .1, "Independent positions not restored.");
             await form.RestoreSession(saved);
             using (var streams = new NetworkVerification(Path.GetDirectoryName(media)!))
             {
                 var remote = saved with {
                     A = saved.A with { Kind = "network", Location = streams.BaseUrl + "/plain/video.mkv", Referer = "", Headers = Array.Empty<string>() },
-                    B = saved.B with { Kind = "network", Location = streams.BaseUrl + "/plain/video.mkv", Referer = "", Headers = Array.Empty<string>() }
+                    B = second with { Kind = "network", Location = streams.BaseUrl + "/plain/video.mkv", Referer = "", Headers = Array.Empty<string>() }
                 };
                 await form.RestoreSession(remote);
                 Check(form.Master.Locked && Math.Abs(a.Number("time-pos") - 15) < .2 && Math.Abs(b.Number("time-pos") - 11.75) < .2, "Dual remote locked restore lost alignment");
                 Check(a.Get("pause") == "yes" && b.Get("pause") == "yes" && form.RestoreStatus == "Completed (paused)", "Dual remote restore did not finish paused");
                 await form.RestoreSession(remote with { Locked = false });
-                Check(Math.Abs(a.Number("time-pos") - remote.A.Position) < .2 && Math.Abs(b.Number("time-pos") - remote.B.Position) < .2, "Dual remote independent positions incorrect");
+                Check(Math.Abs(a.Number("time-pos") - remote.A.Position) < .2 && Math.Abs(b.Number("time-pos") - remote.B!.Position) < .2, "Dual remote independent positions incorrect");
             }
             await form.RestoreSession(saved);
             form.Replay.Trigger(); await Until(() => form.Replay.Active);

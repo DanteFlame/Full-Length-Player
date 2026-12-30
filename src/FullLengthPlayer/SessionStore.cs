@@ -4,7 +4,12 @@ using System.Text.Json;
 namespace FullLengthPlayer;
 internal sealed record SavedMedia(string Kind, string Location, string Referer, string[] Headers, double Position, string Audio, string Subtitles, int YouTubeHeight = 0);
 internal sealed record SavedSettings(Dictionary<string, decimal> Numbers, int Anchor, int Canvas, double VolumeA, double VolumeB, string MuteA, string MuteB, double Speed, bool ReactionBottom = false);
-internal sealed record SavedSession(int Version, SavedMedia A, SavedMedia B, SavedSettings Settings, bool Locked, double Offset, double Clock);
+internal sealed record SavedSession(int Version, SavedMedia A, SavedMedia? B, SavedSettings Settings, bool Locked, double Offset, double Clock)
+{
+    // Omit the mode flag from paired files so the version 1 format stays unchanged.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Solo { get; init; }
+}
 internal static class SessionStore
 {
     internal static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FullLengthPlayer");
@@ -17,16 +22,30 @@ internal static class SessionStore
         try { File.WriteAllBytes(temporary, bytes); File.Move(temporary, path, true); }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
-    internal static void Save(string path, SavedSession session) => AtomicWrite(path, Protect(JsonSerializer.SerializeToUtf8Bytes(session), false));
+    internal static void Validate(SavedSession session)
+    {
+        if (session.Version != (session.Solo ? 2 : 1) || session.A == null || session.Settings == null
+            || (session.B == null && (!session.Solo || session.Locked))
+            || !double.IsFinite(session.Offset) || Math.Abs(session.Offset) > 604800
+            || !double.IsFinite(session.Clock) || Math.Abs(session.Clock) > 604800)
+            throw new InvalidOperationException("Invalid viewing session.");
+        Validate(session.A);
+        if (session.B != null) Validate(session.B);
+        Validate(session.Settings);
+    }
+    internal static void Save(string path, SavedSession session)
+    {
+        Validate(session);
+        AtomicWrite(path, Protect(JsonSerializer.SerializeToUtf8Bytes(session), false));
+    }
     internal static SavedSession Read(string path)
     {
         if (new FileInfo(path).Length > 1024 * 1024) throw new InvalidOperationException("Session file is too large.");
         try
         {
             var session = JsonSerializer.Deserialize<SavedSession>(Protect(File.ReadAllBytes(path), true));
-            if (session == null || session.Version != 1 || session.A == null || session.B == null || session.Settings == null
-                || !double.IsFinite(session.Offset) || Math.Abs(session.Offset) > 604800 || !double.IsFinite(session.Clock) || Math.Abs(session.Clock) > 604800) throw new InvalidOperationException();
-            Validate(session.A); Validate(session.B); Validate(session.Settings);
+            if (session == null) throw new InvalidOperationException();
+            Validate(session);
             return session;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)

@@ -35,6 +35,20 @@ internal sealed partial class MainForm
             "wrong initial transport or duration");
         Check(Math.Abs(canvas.Width / (double)canvas.Height - 16.0/9) < .02 && Composition.ReactionBounds.Size == canvas.Size,
             "reaction did not fit the canvas");
+        string soloPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".flpsession");
+        try
+        {
+            Master.SeekReaction(4);
+            await Wait(() => At(4), "A-only save setup");
+            SessionStore.Save(soloPath, CaptureSession());
+            var solo = SessionStore.Read(soloPath);
+            Check(solo.Solo && solo.B == null && !solo.Locked, "empty B was serialized as active");
+            NewSession();
+            await RestoreSession(solo);
+            Check(Master.Solo && !showSource.Checked && BothPaused() && At(4) && b.FilesLoaded == 0,
+                "A-only session needed a source or resumed");
+        }
+        finally { File.Delete(soloPath); }
         Key(Keys.F2); Key(Keys.OemPeriod);
         Check(active == Reaction && !Master.Locked && Master.Offset == 0, "B shortcut escaped solo mode");
         Master.SeekReaction(7);
@@ -94,6 +108,23 @@ internal sealed partial class MainForm
         await Wait(() => Master.Locked && BothPaused() && Math.Abs(b.Number("time-pos") - a.Number("time-pos") - 2.25) < .12, "paused rejoin");
         Check(Source.Surface.Visible && b.FilesLoaded == generation && Source.Volume == 36 && b.Get("mute") == "no"
             && a.Number("speed") == b.Number("speed") && Master.Offset == 2.25, "B configuration lost");
+        double rate = a.Number("speed");
+        Key(Keys.H);
+        Check(Replay.Active && Master.ResumeAfterSeek, "paired replay setup");
+        await ToggleSource();
+        await Wait(() => a.Get("seeking") == "no" && b.Get("seeking") == "no", "replay seek still pending");
+        Check(!Replay.Active && Master.Solo && BothPaused() && !Master.ResumeAfterSeek
+            && a.Number("speed") == rate && Reaction.Volume == 50 && Source.Volume == 36 && b.Get("mute") == "yes",
+            "replay intent or mix leaked into solo");
+        Master.SeekReaction(16);
+        await Wait(() => At(16), "solo replay setup");
+        Key(Keys.H);
+        await Wait(() => Replay.Active && a.Get("pause") == "no" && a.Number("time-pos") < 8, "solo replay start");
+        await ToggleSource();
+        await Wait(() => BothPaused() && Master.Locked && Math.Abs(b.Number("time-pos") - a.Number("time-pos") - 2.25) < .12,
+            "solo replay rejoin");
+        Check(!Replay.Active && Master.Offset == 2.25 && a.Number("speed") == rate && b.Number("speed") == rate
+            && Reaction.Volume == 50 && Source.Volume == 36 && b.Get("mute") == "no", "paired mix after solo replay");
         showSource.PerformClick();
         NewSession();
         Check(showSource.Checked && !Master.Solo && !Master.Ready, "new session must default to paired");

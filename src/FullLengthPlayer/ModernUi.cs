@@ -29,10 +29,28 @@ internal sealed partial class MainForm
         setupButton.CheckedChanged += (_, _) => { setupWanted = setupButton.Checked; LayoutModernChrome(); };
         sessionBar.Items.Add(setupButton);
         sessionBar.Items.Add(showSource);
-        showSource.Click += (_, _) =>
+        showSource.Click += async (_, _) =>
         {
-            try { SetSourceVisible(!showSource.Checked); }
-            catch (Exception) when (!verificationMode) { MessageBox.Show(this, "Could not switch playback mode. Check both videos before continuing.", "Show Source B"); }
+            if (Master.Solo && deferredSource != null && !CanCaptureSession)
+            {
+                MessageBox.Show(this, "Wait for Reaction A to finish loading or seeking.", "Show Source B");
+                return;
+            }
+            try { await ToggleSource(); }
+            catch (Exception) when (IsDisposed) { }
+            catch (Exception) when (!verificationMode)
+            {
+                if (Master.Solo && deferredSource != null)
+                {
+                    if (MessageBox.Show(this, "The saved source could not be opened. Show an empty B instead? This removes the retained source from the current session.",
+                        "Show Source B", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                    {
+                        deferredSource = null;
+                        SetSourceVisible(true, realign: false);
+                    }
+                }
+                else MessageBox.Show(this, "Could not switch playback mode. Check both videos before continuing.", "Show Source B");
+            }
         };
         Reaction.MediaReplaced += () => restoreLock = false;
         Source.MediaReplaced += () => restoreLock = false;

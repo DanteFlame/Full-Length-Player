@@ -34,6 +34,7 @@ internal sealed class PlayerPane : UserControl
     private int loadGeneration;
     private double? resolverMilliseconds, openMilliseconds;
     internal bool StartPaused { get; set; } = true;
+    internal bool HasMedia => analysisInput != null;
     internal SavedMedia CaptureMedia()
     {
         var input = analysisInput ?? throw new InvalidOperationException("Load media first.");
