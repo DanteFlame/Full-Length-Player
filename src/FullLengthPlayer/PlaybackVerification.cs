@@ -151,6 +151,7 @@ internal static class PlaybackVerification
         form.Master.TogglePause();
         await Until(() => a.Number("time-pos") > 10.5 && b.Number("time-pos") > 14.5, "Locked playback failed.");
         var playingUi = await form.MeasureRefresh(true);
+        File.WriteAllText(report + ".refresh.json", JsonSerializer.Serialize(new { pausedUi, playingUi }));
         b.Command("seek", "1", "relative+exact");
         corrections = form.Master.CorrectionCount;
         await Until(() => form.Master.CorrectionCount > corrections && Math.Abs(b.Number("time-pos") - a.Number("time-pos") - 4) < 0.1, "Periodic correction failed during playback.");

@@ -7,7 +7,16 @@ internal static class ViewingVerification
         async Task Until(Func<bool> condition, string message)
         {
             long end = Environment.TickCount64 + 15000;
-            while (!condition() || form.Master.SeekingTogether) { if (Environment.TickCount64 > end) throw new InvalidOperationException(message); await Task.Delay(50); }
+            while (!condition() || form.Master.SeekingTogether)
+            {
+                if (Environment.TickCount64 > end)
+                {
+                    static string State(MpvPlayer? p) => $"time={p?.Get("time-pos")} paused={p?.Get("pause")} eof={p?.Get("eof-reached")} seeking={p?.Get("seeking")}";
+                    throw new InvalidOperationException($"{message} A {State(form.Reaction.Player)}, B {State(form.Source.Player)}, " +
+                        $"offset={form.Master.Offset}, locked={form.Master.Locked}, pending={form.Master.SeekingTogether}, suspended={form.Master.SeekSuspended}");
+                }
+                await Task.Delay(50);
+            }
         }
         Check(MainForm.ClosestCanvas(new Size(1920,1080)) == 0 && MainForm.ClosestCanvas(new Size(2048,1536)) == 1 && MainForm.ClosestCanvas(new Size(2560,1600)) == 2, "Canvas choice failed.");
         form.Reaction.LoadVideo(media); form.Source.LoadVideo(Path.Combine(Path.GetDirectoryName(media)!, "source video.mkv"));
