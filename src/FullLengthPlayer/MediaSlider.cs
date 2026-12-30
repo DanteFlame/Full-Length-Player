@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Drawing.Drawing2D;
 namespace FullLengthPlayer;
 
@@ -8,16 +9,21 @@ internal sealed class MediaSlider : Control
     private bool dragging;
     private readonly ToolTip tip = new() { ShowAlways = true, InitialDelay = 0, ReshowDelay = 0 };
     internal event EventHandler? ValueChanged;
-    [System.ComponentModel.DefaultValue(0)]
+    [DefaultValue(0)]
     public int Minimum { get => minimum; set { minimum = value; Value = this.value; Invalidate(); } }
-    [System.ComponentModel.DefaultValue(100)]
+    [DefaultValue(100)]
     public int Maximum { get => maximum; set { maximum = Math.Max(minimum, value); Value = this.value; Invalidate(); } }
-    [System.ComponentModel.DefaultValue(0)]
+    [DefaultValue(0)]
     public int Value { get => value; set { int next = Math.Clamp(value, minimum, maximum); if (this.value == next) return; this.value = next; Invalidate(); ValueChanged?.Invoke(this, EventArgs.Empty); } }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool WheelAdjust { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Primary { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal Color Accent { get; set; } = PlayerTheme.Accent;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal Func<double, string>? HoverText { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal (double Start, double End)? SharedRange { get; set; }
     internal double FractionAt(int x) => Math.Clamp((x - 10.0) / Math.Max(1, Width - 20), 0, 1);
     internal MediaSlider()

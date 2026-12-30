@@ -1,3 +1,4 @@
+using System.ComponentModel;
 namespace FullLengthPlayer;
 
 // Native surfaces retain their handles; clipping and positioning do not touch playback.
@@ -11,21 +12,32 @@ internal sealed class CompositionView : Panel
     internal Rectangle SourceBounds => source.Surface.Bounds;
     internal Rectangle MaskBounds => mask.Bounds;
     internal Rectangle ReactionBounds => reaction.Surface.Bounds;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal double CanvasAspect { get; set; } = 16.0 / 9;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal double SourceFraction { get; set; } = 0.7;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal SourceAnchor AnchorPosition { get; set; }
     internal int ReactionColumn => 2 - AnchorColumn;
     internal int ReactionRow => 2 - AnchorRow;
     internal bool ReactionBottom => ReactionRow == 2;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool TopAnchor { get => AnchorPosition == SourceAnchor.Top; set => AnchorPosition = value ? SourceAnchor.Top : SourceAnchor.Bottom; }
     internal int AnchorColumn => AnchorPosition switch { SourceAnchor.TopLeft or SourceAnchor.Left or SourceAnchor.BottomLeft => 0, SourceAnchor.TopRight or SourceAnchor.Right or SourceAnchor.BottomRight => 2, _ => 1 };
     internal int AnchorRow => AnchorPosition switch { SourceAnchor.TopLeft or SourceAnchor.Top or SourceAnchor.TopRight => 0, SourceAnchor.Left or SourceAnchor.Right => 1, _ => 2 };
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal double CropTop { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal double CropBottom { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal double Zoom { get; set; } = 1;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal double PanX { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal double PanY { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Solo { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool ShowHandles { get; set; } = true;
     internal event Action? ResizedSource;
     private Point dragStart;

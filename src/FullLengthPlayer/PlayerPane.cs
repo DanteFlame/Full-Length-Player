@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 
 namespace FullLengthPlayer;
@@ -45,6 +46,7 @@ internal sealed class PlayerPane : UserControl
     private long loadStarted;
     private int loadGeneration;
     private double? resolverMilliseconds, openMilliseconds;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool StartPaused { get; set; } = true;
     internal double LastDuration { get; private set; }
     internal bool DirectStream => network && originalYouTube == null && analysisInput != null;

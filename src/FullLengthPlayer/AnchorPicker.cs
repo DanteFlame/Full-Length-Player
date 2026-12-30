@@ -1,3 +1,4 @@
+using System.ComponentModel;
 namespace FullLengthPlayer;
 
 // Preserve the original saved values: bottom=0, top=1.
@@ -9,6 +10,7 @@ internal sealed class AnchorPicker : TableLayoutPanel
     private readonly ToolTip hints = new();
     private SourceAnchor selected;
     internal event Action? SelectionChanged;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal SourceAnchor Selected
     {
         get => selected;
