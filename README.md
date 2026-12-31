@@ -2,11 +2,29 @@
 
 **The reaction. The show. Perfectly paired.**
 
-Watch full-length reactions alongside your own high-quality movie or episode in one Windows player. Keep both soundtracks audible, choose your audio and subtitle tracks, and control both videos together with a single timeline. Powered by MPV, Full Length Player handles formats such as AV1 and HEVC, styled ASS subtitles, local files, YouTube links, and direct streams with configurable Patreon Referer support.
-
-Make the composition yours: crop and pan the reaction, snap the source to any corner or edge, and fill a 16:9, 4:3, or 16:10 canvas. Find alignment with audio matching, fine-tune it in 0.05-second steps, and let the sync lock keep the videos together—even when changing speed. Missed a comment? **What Did They Say?** replays ten seconds at normal speed, brings the reaction forward in the mix, then restores your settings. Save the whole session, go fullscreen, and enjoy a clean viewing experience with keyboard, mouse, or Moonlight-streamed touch controls.
+Watch full-length reactions alongside your own high-quality movie or episode in one Windows player. Keep both soundtracks audible, choose your audio and subtitle tracks, and control both videos together with a single timeline.
 
 [**Download for Windows**](https://github.com/DanteFlame/Full-Length-Player/releases/latest) · [All releases and betas](https://github.com/DanteFlame/Full-Length-Player/releases) · [Report a problem](https://github.com/DanteFlame/Full-Length-Player/issues)
+
+## Upcoming Windows preview
+
+These screenshots show the upcoming Windows interface with original synthetic demo clips. The stable download above still uses the previous interface. Select any image to see it full size.
+
+| [**Watch**](docs/preview/watch.webp) | [**Fullscreen**](docs/preview/fullscreen.webp) |
+| :---: | :---: |
+| [![Two synchronized videos with Setup closed and the shared timeline below](docs/preview/thumbs/watch.webp)](docs/preview/watch.webp) | [![Fullscreen playback with floating five-second skips, play button and volume controls](docs/preview/thumbs/fullscreen.webp)](docs/preview/fullscreen.webp) |
+| Watch with Setup closed | Control playback over the video |
+
+| [**Media**](docs/preview/media.webp) | [**Layout**](docs/preview/layout.webp) | [**Audio Sync**](docs/preview/sync.webp) |
+| :---: | :---: | :---: |
+| [![Media setup with separate audio, subtitle and volume controls for Reaction A and Source B](docs/preview/thumbs/media.webp)](docs/preview/media.webp) | [![Layout setup with canvas, source position, crop, pan and zoom controls](docs/preview/thumbs/layout.webp)](docs/preview/layout.webp) | [![Sync setup with alignment lock, offset controls and Find audio sync](docs/preview/thumbs/sync.webp)](docs/preview/sync.webp) |
+| Pick tracks and mix audio | Frame both videos | Match audio and fine-tune timing |
+
+## Playback and controls
+
+Powered by MPV, Full Length Player handles formats such as AV1 and HEVC, styled ASS subtitles, local files, YouTube links, and direct streams with configurable Patreon Referer support.
+
+Make the composition yours: crop and pan the reaction, snap the source to any corner or edge, and fill a 16:9, 4:3, or 16:10 canvas. Find alignment with audio matching, fine-tune it in 0.05-second steps, and let the sync lock keep the videos together—even when changing speed. Missed a comment? **What Did They Say?** replays ten seconds at normal speed, brings the reaction forward in the mix, then restores your settings. Save the whole session, go fullscreen, and enjoy a clean viewing experience with keyboard, mouse, or Moonlight-streamed touch controls.
 
 ## Get watching
 
